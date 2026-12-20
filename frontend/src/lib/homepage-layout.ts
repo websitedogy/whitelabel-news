@@ -1,0 +1,86 @@
+export const HOMEPAGE_THEMES = [
+  {
+    id: "modern",
+    name: "Modern Newsroom",
+    description: "Bold red accents with a clean, contemporary look.",
+    swatch: "#b91c1c",
+  },
+  {
+    id: "classic",
+    name: "Classic Press",
+    description: "Navy accents and crisp editorial dividers.",
+    swatch: "#1d4ed8",
+  },
+  {
+    id: "magazine",
+    name: "Magazine",
+    description: "Warm amber accents and expressive story cards.",
+    swatch: "#c2410c",
+  },
+] as const;
+
+export type HomepageThemeId = (typeof HOMEPAGE_THEMES)[number]["id"];
+
+export const HOMEPAGE_LOCALES = [
+  { id: "te-IN", name: "తెలుగు" },
+  { id: "en-US", name: "English" },
+] as const;
+
+export type HomepageLocale = (typeof HOMEPAGE_LOCALES)[number]["id"];
+
+export const HOMEPAGE_WIDGETS = [
+  {
+    type: "headline-ticker",
+    name: "Latest headline ticker",
+    description:
+      "A compact news update bar featuring your newest published story.",
+  },
+  {
+    type: "featured-story",
+    name: "Lead story",
+    description: "Large feature for the newest published article.",
+  },
+  {
+    type: "latest-stories",
+    name: "Latest stories",
+    description: "A responsive grid of recent published articles.",
+  },
+  {
+    type: "category-feed",
+    name: "Category sections",
+    description: "Published stories grouped under their categories.",
+  },
+  {
+    type: "newsroom-note",
+    name: "Newsroom introduction",
+    description: "A branded section with your portal and organization name.",
+  },
+] as const;
+
+export type HomepageWidgetType = (typeof HOMEPAGE_WIDGETS)[number]["type"];
+
+export interface HomepageWidgetConfig {
+  type: HomepageWidgetType;
+  enabled: boolean;
+}
+
+export interface HomepageLayoutConfig {
+  themeId: HomepageThemeId;
+  locale: HomepageLocale;
+  widgets: HomepageWidgetConfig[];
+  breakingStories: string[];
+  updatedAt?: string | null;
+}
+
+export const DEFAULT_HOMEPAGE_LAYOUT: HomepageLayoutConfig = {
+  themeId: "modern",
+  locale: "te-IN",
+  breakingStories: [],
+  widgets: [
+    { type: "headline-ticker", enabled: true },
+    { type: "featured-story", enabled: true },
+    { type: "latest-stories", enabled: true },
+    { type: "category-feed", enabled: false },
+    { type: "newsroom-note", enabled: false },
+  ],
+};

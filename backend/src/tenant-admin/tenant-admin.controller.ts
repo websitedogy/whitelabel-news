@@ -1,0 +1,529 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  ForbiddenException,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { RequireRoles } from '../auth/roles.decorator.js';
+import { CurrentAuth, CurrentTenant } from '../auth/tenant.decorator.js';
+import type {
+  AuthContext,
+  AuthorizedTenantContext,
+} from '../auth/tenant.middleware.js';
+import { DomainManagementService } from '../domains/domains.service.js';
+import { R2Service } from '../storage/r2.service.js';
+import {
+  CreateArticleCategoryDto,
+  CreateDraftArticleDto,
+  UpdateArticleCategoryDto,
+  UpdateDraftArticleDto,
+} from '../editor/editor.dto.js';
+import { EditorService } from '../editor/editor.service.js';
+import {
+  CreateArticleFeaturedImageUploadDto,
+  CreateEditorDto,
+  CreateRoleTemplateDto,
+  CreateTenantLogoUploadDto,
+  UpdateEditorDto,
+  UpdateEditorPermissionsDto,
+  UpdateEditorStatusDto,
+  UpdateRoleTemplateDto,
+  UpdateTenantSettingsDto,
+} from './tenant-admin.dto.js';
+import { UpdateHomepageLayoutDto } from './homepage-layout.dto.js';
+import { HomepageLayoutService } from './homepage-layout.service.js';
+import { TenantAdminService } from './tenant-admin.service.js';
+
+@RequireRoles('OWNER', 'ADMIN')
+@Controller({ path: 'admin', version: '1' })
+export class TenantAdminController {
+  constructor(
+    private readonly tenantAdminService: TenantAdminService,
+    private readonly domainsService: DomainManagementService,
+    private readonly editorService: EditorService,
+    private readonly homepageLayoutService: HomepageLayoutService,
+    private readonly r2Service: R2Service,
+  ) {}
+
+  @Get('overview')
+  getOverview(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.tenantAdminService.getOverview(tenant.id, auth.userId);
+  }
+
+  @Get('editors')
+  listEditors(@CurrentTenant() tenant: AuthorizedTenantContext | undefined) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.tenantAdminService.listEditors(tenant.id);
+  }
+
+  @Post('editors')
+  createEditor(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Body() dto: CreateEditorDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.tenantAdminService.createEditor(tenant.id, auth.userId, dto);
+  }
+
+  @Get('editors/:id')
+  getEditor(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @Param('id') id: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.tenantAdminService.getEditorDetail(tenant.id, id);
+  }
+
+  @Patch('editors/:id')
+  updateEditor(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('id') id: string,
+    @Body() dto: UpdateEditorDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.tenantAdminService.updateEditorProfile(
+      tenant.id,
+      auth.userId,
+      id,
+      dto,
+    );
+  }
+
+  @Put('editors/:id/permissions')
+  updateEditorPermissions(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('id') id: string,
+    @Body() dto: UpdateEditorPermissionsDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.tenantAdminService.updateEditorPermissions(
+      tenant.id,
+      auth.userId,
+      id,
+      dto,
+    );
+  }
+
+  @Patch('editors/:id/status')
+  updateEditorStatus(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('id') id: string,
+    @Body() dto: UpdateEditorStatusDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.tenantAdminService.updateEditorStatus(
+      tenant.id,
+      auth.userId,
+      id,
+      dto.action,
+    );
+  }
+
+  @Get('permissions/catalog')
+  getPermissionCatalog(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.tenantAdminService.getPermissionCatalog(tenant.id);
+  }
+
+  @Get('roles')
+  listRoles(@CurrentTenant() tenant: AuthorizedTenantContext | undefined) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.tenantAdminService.listRoleTemplates(tenant.id);
+  }
+
+  @Post('roles')
+  createRole(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Body() dto: CreateRoleTemplateDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.tenantAdminService.createRoleTemplate(
+      tenant.id,
+      auth.userId,
+      dto,
+    );
+  }
+
+  @Patch('roles/:templateId')
+  updateRole(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('templateId') templateId: string,
+    @Body() dto: UpdateRoleTemplateDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.tenantAdminService.updateRoleTemplate(
+      tenant.id,
+      auth.userId,
+      templateId,
+      dto,
+    );
+  }
+
+  @Get('activity-logs')
+  listActivityLogs(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @Query('limit') limit?: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    const parsedLimit = limit ? Number(limit) : 50;
+    return this.tenantAdminService.listActivityLogs(
+      tenant.id,
+      Number.isFinite(parsedLimit) ? parsedLimit : 50,
+    );
+  }
+
+  @Get('settings')
+  getSettings(@CurrentTenant() tenant: AuthorizedTenantContext | undefined) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.tenantAdminService.getTenantSettings(tenant.id);
+  }
+
+  @Patch('settings')
+  updateSettings(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Body() dto: UpdateTenantSettingsDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.tenantAdminService.updateTenantSettings(
+      tenant.id,
+      auth.userId,
+      dto,
+    );
+  }
+
+  @Post('settings/logo-upload')
+  createLogoUpload(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @Body() dto: CreateTenantLogoUploadDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    const extensionByContentType: Record<string, string> = {
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp',
+      'image/avif': 'avif',
+    };
+    const extension = extensionByContentType[dto.contentType];
+    if (!extension) {
+      throw new BadRequestException('Unsupported tenant logo image type.');
+    }
+
+    const objectPath = `brand/logo/${randomUUID()}.${extension}`;
+    return this.r2Service
+      .createPresignedUploadUrl(
+        tenant.id,
+        objectPath,
+        dto.contentType,
+        300,
+        dto.fileSize,
+      )
+      .then(({ key, uploadUrl }) => ({
+        key,
+        uploadUrl,
+        publicUrl: this.r2Service.getPublicObjectUrl(tenant.id, key),
+        contentType: dto.contentType,
+      }));
+  }
+
+  @Post('articles/featured-image-upload')
+  createArticleFeaturedImageUpload(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @Body() dto: CreateArticleFeaturedImageUploadDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    const extensionByContentType: Record<string, string> = {
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp',
+      'image/avif': 'avif',
+    };
+    const extension = extensionByContentType[dto.contentType];
+    if (!extension) {
+      throw new BadRequestException('Unsupported featured image type.');
+    }
+
+    const objectPath = `articles/featured/${randomUUID()}.${extension}`;
+    return this.r2Service
+      .createPresignedUploadUrl(
+        tenant.id,
+        objectPath,
+        dto.contentType,
+        300,
+        dto.fileSize,
+      )
+      .then(({ key, uploadUrl }) => ({
+        key,
+        uploadUrl,
+        publicUrl: this.r2Service.getPublicObjectUrl(tenant.id, key),
+        contentType: dto.contentType,
+      }));
+  }
+
+  @Get('homepage-layout')
+  getHomepageLayout(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.homepageLayoutService.getLayout(tenant.id);
+  }
+
+  @Put('homepage-layout')
+  updateHomepageLayout(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Body() dto: UpdateHomepageLayoutDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.homepageLayoutService.updateLayout(tenant.id, auth.userId, dto);
+  }
+
+  @Get('categories')
+  listArticleCategories(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.listCategories(tenant.id);
+  }
+
+  @Post('categories')
+  createArticleCategory(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @Body() dto: CreateArticleCategoryDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.createCategory(tenant.id, dto);
+  }
+
+  @Patch('categories/:id')
+  updateArticleCategory(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @Param('id') id: string,
+    @Body() dto: UpdateArticleCategoryDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.updateCategory(tenant.id, id, dto);
+  }
+
+  @Delete('categories/:id')
+  deleteArticleCategory(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @Param('id') id: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.deleteCategory(tenant.id, id);
+  }
+
+  @Get('articles')
+  listArticles(@CurrentTenant() tenant: AuthorizedTenantContext | undefined) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.listArticles(tenant.id);
+  }
+
+  @Get('articles/:id')
+  getArticle(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @Param('id') id: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.getArticle(tenant.id, id);
+  }
+
+  @Post('articles')
+  createArticle(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Body() dto: CreateDraftArticleDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.createArticle(tenant.id, auth.userId, dto, true);
+  }
+
+  @Patch('articles/:id')
+  updateArticle(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('id') id: string,
+    @Body() dto: UpdateDraftArticleDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.updateArticle(tenant.id, auth, true, id, dto);
+  }
+
+  @Post('articles/:id/publish')
+  @HttpCode(HttpStatus.OK)
+  publishArticle(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('id') id: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.transitionArticleAction(
+      tenant.id,
+      auth.userId,
+      id,
+      'PUBLISH',
+    );
+  }
+
+  @Post('articles/:id/unpublish')
+  @HttpCode(HttpStatus.OK)
+  unpublishArticle(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('id') id: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.transitionArticleAction(
+      tenant.id,
+      auth.userId,
+      id,
+      'REJECT',
+    );
+  }
+
+  @Delete('articles/:id')
+  deleteArticle(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('id') id: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.deleteArticle(tenant.id, auth, true, id);
+  }
+
+  @Get('domains')
+  listDomains(@CurrentTenant() tenant: AuthorizedTenantContext | undefined) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.domainsService.listTenantDomains(tenant.id);
+  }
+
+  @Post('domains/:domainId/verify')
+  @HttpCode(HttpStatus.OK)
+  verifyDomain(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('domainId') domainId: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.domainsService.verifyDomain(auth.userId, domainId, tenant.id);
+  }
+
+  @Post('domains/:domainId/challenge')
+  @HttpCode(HttpStatus.OK)
+  renewDomainChallenge(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('domainId') domainId: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.domainsService.renewDomainChallenge(
+      auth.userId,
+      domainId,
+      tenant.id,
+    );
+  }
+
+  @Post('domains/:domainId/readiness')
+  @HttpCode(HttpStatus.OK)
+  checkDomainReadiness(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('domainId') domainId: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.domainsService.checkDomainReadiness(
+      auth.userId,
+      domainId,
+      tenant.id,
+    );
+  }
+}

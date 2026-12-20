@@ -1,0 +1,14 @@
+import { Module } from '@nestjs/common';
+import { DomainManagementModule } from '../domains/domains.module.js';
+import { EditorModule } from '../editor/editor.module.js';
+import { TenantAdminController } from './tenant-admin.controller.js';
+import { HomepageLayoutService } from './homepage-layout.service.js';
+import { TenantAdminService } from './tenant-admin.service.js';
+
+@Module({
+  imports: [DomainManagementModule, EditorModule],
+  controllers: [TenantAdminController],
+  providers: [TenantAdminService, HomepageLayoutService],
+  exports: [TenantAdminService],
+})
+export class TenantAdminModule {}
