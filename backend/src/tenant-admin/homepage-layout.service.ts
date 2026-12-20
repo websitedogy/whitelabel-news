@@ -82,6 +82,14 @@ export class HomepageLayoutService {
     actorUserId: string,
     dto: UpdateHomepageLayoutDto,
   ): Promise<StoredHomepageLayout> {
+    return this.saveDraft(tenantId, actorUserId, dto);
+  }
+
+  async saveDraft(
+    tenantId: string,
+    actorUserId: string,
+    dto: UpdateHomepageLayoutDto,
+  ): Promise<StoredHomepageLayout> {
     const enabledContentWidgets = dto.widgets.filter(
       (widget) => widget.enabled && widget.type !== 'newsroom-note',
     );
@@ -91,13 +99,23 @@ export class HomepageLayoutService {
       );
     }
 
-    const draftCanvas = dto.canvas ?? dto.publishedCanvas ?? { rows: [], customCss: '' };
-    const publishedCanvas =
-      dto.publishedCanvas ?? dto.canvas ?? { rows: [], customCss: '' };
+    const draftCanvas = dto.canvas ?? { rows: [], customCss: '' };
     draftCanvas.customCss = sanitizeTenantCss(draftCanvas.customCss);
-    publishedCanvas.customCss = sanitizeTenantCss(publishedCanvas.customCss);
 
     return this.database.withTenantTransaction(tenantId, async (tx) => {
+      const existing = await tx.query<{
+        publishedCanvasLayout: PageBuilderCanvasConfig;
+      }>({
+        text: `SELECT "publishedCanvasLayout"
+          FROM "TenantHomepageConfig" WHERE "tenantId" = $1`,
+        values: [tenantId],
+      });
+      const publishedCanvas =
+        existing.rows[0]?.publishedCanvasLayout ??
+        dto.publishedCanvas ??
+        { rows: [], customCss: '' };
+      publishedCanvas.customCss = sanitizeTenantCss(publishedCanvas.customCss);
+
       const result = await tx.query<{
         themeId: HomepageThemeId;
         locale: HomepageLocale;
@@ -164,6 +182,200 @@ export class HomepageLayoutService {
         breakingStories: stored.breakingStories ?? [],
         canvas: stored.canvasLayout ?? draftCanvas,
         publishedCanvas: stored.publishedCanvasLayout ?? publishedCanvas,
+        updatedAt: stored.updatedAt,
+      };
+    });
+  }
+
+  async publishLayout(
+    tenantId: string,
+    actorUserId: string,
+    dto: UpdateHomepageLayoutDto,
+  ): Promise<StoredHomepageLayout> {
+    const savedDraft = await this.saveDraft(tenantId, actorUserId, dto);
+    const draftCanvas =
+      savedDraft.canvas ?? dto.canvas ?? { rows: [], customCss: '' };
+    draftCanvas.customCss = sanitizeTenantCss(draftCanvas.customCss);
+
+    return this.database.withTenantTransaction(tenantId, async (tx) => {
+      const result = await tx.query<{
+        themeId: HomepageThemeId;
+        locale: HomepageLocale;
+        widgets: HomepageWidgetConfig[];
+        breakingStories: string[];
+        canvasLayout: PageBuilderCanvasConfig;
+        publishedCanvasLayout: PageBuilderCanvasConfig;
+        updatedAt: Date;
+      }>({
+        text: `UPDATE "TenantHomepageConfig"
+          SET "themeId" = $2,
+              locale = $3,
+              widgets = $4::jsonb,
+              "breakingStories" = $5::jsonb,
+              "canvasLayout" = $6::jsonb,
+              "publishedCanvasLayout" = $6::jsonb,
+              "updatedBy" = $7,
+              "updatedAt" = NOW()
+          WHERE "tenantId" = $1
+          RETURNING "themeId", locale, widgets, "breakingStories",
+            "canvasLayout", "publishedCanvasLayout", "updatedAt"`,
+        values: [
+          tenantId,
+          dto.themeId,
+          dto.locale,
+          JSON.stringify(dto.widgets),
+          JSON.stringify(dto.breakingStories),
+          JSON.stringify(draftCanvas),
+          actorUserId,
+        ],
+      });
+
+      const stored = result.rows[0];
+      if (!stored) {
+        throw new BadRequestException('Homepage layout has not been initialized.');
+      }
+
+      await tx.query({
+        text: `INSERT INTO "TenantHomepagePublishRevision"
+          ("tenantId", "themeId", locale, widgets, "breakingStories",
+           "canvasLayout", "publishedCanvasLayout", "publishedBy", "publishedAt")
+          VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $6::jsonb, $7, NOW())`,
+        values: [
+          tenantId,
+          dto.themeId,
+          dto.locale,
+          JSON.stringify(dto.widgets),
+          JSON.stringify(dto.breakingStories),
+          JSON.stringify(draftCanvas),
+          actorUserId,
+        ],
+      });
+
+      await this.auditService.recordTenantEvent(
+        tenantId,
+        {
+          actorUserId,
+          action: 'TENANT_HOMEPAGE_LAYOUT_PUBLISHED',
+          targetType: 'TenantHomepageConfig',
+          targetId: tenantId,
+          metadata: {
+            themeId: dto.themeId,
+            locale: dto.locale,
+            breakingStoryCount: dto.breakingStories.length,
+          },
+        },
+        tx,
+      );
+
+      return {
+        themeId: stored.themeId,
+        locale: stored.locale,
+        widgets: stored.widgets,
+        breakingStories: stored.breakingStories ?? [],
+        canvas: stored.canvasLayout,
+        publishedCanvas: stored.publishedCanvasLayout,
+        updatedAt: stored.updatedAt,
+      };
+    });
+  }
+
+  async listPublishRevisions(tenantId: string) {
+    return this.database.withTenantTransaction(tenantId, async (tx) => {
+      const result = await tx.query({
+        text: `SELECT "id", "themeId", locale, widgets, "breakingStories",
+          "publishedCanvasLayout", "publishedAt"
+          FROM "TenantHomepagePublishRevision"
+          WHERE "tenantId" = $1
+          ORDER BY "publishedAt" DESC
+          LIMIT 25`,
+        values: [tenantId],
+      });
+      return result.rows;
+    });
+  }
+
+  async restorePublishedRevision(
+    tenantId: string,
+    actorUserId: string,
+    revisionId: string,
+  ): Promise<StoredHomepageLayout> {
+    return this.database.withTenantTransaction(tenantId, async (tx) => {
+      const result = await tx.query<{
+        id: string;
+        themeId: HomepageThemeId;
+        locale: HomepageLocale;
+        widgets: HomepageWidgetConfig[];
+        breakingStories: string[];
+        publishedCanvasLayout: PageBuilderCanvasConfig;
+      }>({
+        text: `SELECT "id", "themeId", locale, widgets, "breakingStories",
+          "publishedCanvasLayout"
+          FROM "TenantHomepagePublishRevision"
+          WHERE "tenantId" = $1 AND "id" = $2`,
+        values: [tenantId, revisionId],
+      });
+      const revision = result.rows[0];
+      if (!revision) {
+        throw new BadRequestException('Published homepage revision not found.');
+      }
+
+      const canvas = revision.publishedCanvasLayout;
+      canvas.customCss = sanitizeTenantCss(canvas.customCss);
+      const updated = await tx.query<{
+        themeId: HomepageThemeId;
+        locale: HomepageLocale;
+        widgets: HomepageWidgetConfig[];
+        breakingStories: string[];
+        canvasLayout: PageBuilderCanvasConfig;
+        publishedCanvasLayout: PageBuilderCanvasConfig;
+        updatedAt: Date;
+      }>({
+        text: `UPDATE "TenantHomepageConfig"
+          SET "themeId" = $2,
+              locale = $3,
+              widgets = $4::jsonb,
+              "breakingStories" = $5::jsonb,
+              "canvasLayout" = $6::jsonb,
+              "publishedCanvasLayout" = $6::jsonb,
+              "updatedBy" = $7,
+              "updatedAt" = NOW()
+          WHERE "tenantId" = $1
+          RETURNING "themeId", locale, widgets, "breakingStories",
+            "canvasLayout", "publishedCanvasLayout", "updatedAt"`,
+        values: [
+          tenantId,
+          revision.themeId,
+          revision.locale,
+          JSON.stringify(revision.widgets),
+          JSON.stringify(revision.breakingStories ?? []),
+          JSON.stringify(canvas),
+          actorUserId,
+        ],
+      });
+      const stored = updated.rows[0];
+      if (!stored) {
+        throw new BadRequestException('Homepage layout has not been initialized.');
+      }
+
+      await this.auditService.recordTenantEvent(
+        tenantId,
+        {
+          actorUserId,
+          action: 'TENANT_HOMEPAGE_LAYOUT_RESTORED',
+          targetType: 'TenantHomepagePublishRevision',
+          targetId: revisionId,
+          metadata: { revisionId },
+        },
+        tx,
+      );
+
+      return {
+        themeId: stored.themeId,
+        locale: stored.locale,
+        widgets: stored.widgets,
+        breakingStories: stored.breakingStories ?? [],
+        canvas: stored.canvasLayout,
+        publishedCanvas: stored.publishedCanvasLayout,
         updatedAt: stored.updatedAt,
       };
     });

@@ -60,7 +60,6 @@ export class PublicSiteService {
           locale: stored.locale,
           widgets: stored.widgets,
           breakingStories: stored.breakingStories ?? [],
-          canvas: stored.canvasLayout ?? { rows: [], customCss: '' },
           publishedCanvas:
             stored.publishedCanvasLayout ?? { rows: [], customCss: '' },
         }

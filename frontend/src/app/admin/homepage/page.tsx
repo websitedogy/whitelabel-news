@@ -83,6 +83,16 @@ interface HomepagePreviewSettings {
   primaryDomain: string | null;
 }
 
+interface HomepagePublishRevision {
+  id: string;
+  themeId: HomepageThemeId;
+  locale: HomepageLocale;
+  widgets: HomepageWidgetConfig[];
+  breakingStories: string[];
+  publishedCanvasLayout: PageBuilderCanvasConfig;
+  publishedAt: string;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -287,6 +297,9 @@ export default function TenantHomepageLayoutPage() {
   const [layout, setLayout] = useState<HomepageLayoutConfig | null>(null);
   const [savedLayout, setSavedLayout] =
     useState<HomepageLayoutConfig | null>(null);
+  const [publishRevisions, setPublishRevisions] = useState<
+    HomepagePublishRevision[]
+  >([]);
   const [breakingStoriesText, setBreakingStoriesText] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -373,6 +386,26 @@ export default function TenantHomepageLayoutPage() {
       cancelled = true;
     };
   }, [getToken]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadRevisions() {
+      try {
+        const token = await getToken();
+        const revisions = await apiFetch<HomepagePublishRevision[]>(
+          "/v1/admin/homepage-layout/revisions",
+          { token },
+        );
+        if (!cancelled) setPublishRevisions(revisions);
+      } catch {
+        if (!cancelled) setPublishRevisions([]);
+      }
+    }
+    void loadRevisions();
+    return () => {
+      cancelled = true;
+    };
+  }, [getToken, activeTenant?.tenantId]);
 
   function setWidgetEnabled(type: HomepageWidgetType, enabled: boolean) {
     setLayout((current) =>
@@ -632,7 +665,7 @@ export default function TenantHomepageLayoutPage() {
     }));
   }
 
-  async function saveLayout() {
+  async function saveDraftLayout() {
     if (!layout) return;
     setSaving(true);
     setError(null);
@@ -640,7 +673,7 @@ export default function TenantHomepageLayoutPage() {
     try {
       const token = await getToken();
       const updated = await apiFetch<HomepageLayoutConfig>(
-        "/v1/admin/homepage-layout",
+        "/v1/admin/homepage-layout/draft",
         {
           method: "PUT",
           token,
@@ -650,7 +683,6 @@ export default function TenantHomepageLayoutPage() {
             widgets: layout.widgets,
             breakingStories: parseBreakingStoriesText(breakingStoriesText),
             canvas: layout.canvas ?? createEmptyCanvas(),
-            publishedCanvas: layout.canvas ?? createEmptyCanvas(),
           }),
         },
       );
@@ -664,12 +696,87 @@ export default function TenantHomepageLayoutPage() {
       setSavedLayout(normalized);
       setBreakingStoriesText(updated.breakingStories.join("\n"));
       setPreviewRevision((revision) => revision + 1);
-      setSuccess("Homepage layout published to your tenant website.");
+      setSuccess("Homepage draft saved. The public website is unchanged.");
     } catch (saveError) {
       setError(
         saveError instanceof Error
           ? saveError.message
           : "Could not save homepage design.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function publishLayout() {
+    if (!layout) return;
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const token = await getToken();
+      const updated = await apiFetch<HomepageLayoutConfig>(
+        "/v1/admin/homepage-layout/publish",
+        {
+          method: "POST",
+          token,
+          body: JSON.stringify({
+            themeId: layout.themeId,
+            locale: layout.locale,
+            widgets: layout.widgets,
+            breakingStories: parseBreakingStoriesText(breakingStoriesText),
+            canvas: layout.canvas ?? createEmptyCanvas(),
+          }),
+        },
+      );
+      const normalized = {
+        ...updated,
+        canvas: parsePageBuilderCanvas(updated.canvas) ?? createEmptyCanvas(),
+        publishedCanvas:
+          parsePageBuilderCanvas(updated.publishedCanvas) ?? createEmptyCanvas(),
+      };
+      setLayout(normalized);
+      setSavedLayout(normalized);
+      setBreakingStoriesText(updated.breakingStories.join("\n"));
+      setPreviewRevision((revision) => revision + 1);
+      setSuccess("Homepage draft published to your tenant website.");
+    } catch (publishError) {
+      setError(
+        publishError instanceof Error
+          ? publishError.message
+          : "Could not publish homepage design.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function restorePublishedRevision(revisionId: string) {
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const token = await getToken();
+      const updated = await apiFetch<HomepageLayoutConfig>(
+        `/v1/admin/homepage-layout/revisions/${encodeURIComponent(revisionId)}/restore`,
+        { method: "POST", token },
+      );
+      const normalized = {
+        ...updated,
+        canvas: parsePageBuilderCanvas(updated.canvas) ?? createEmptyCanvas(),
+        publishedCanvas:
+          parsePageBuilderCanvas(updated.publishedCanvas) ?? createEmptyCanvas(),
+      };
+      setLayout(normalized);
+      setSavedLayout(normalized);
+      setBreakingStoriesText(updated.breakingStories.join("\n"));
+      setPreviewRevision((revision) => revision + 1);
+      setSuccess("Published version restored to draft and public website.");
+    } catch (restoreError) {
+      setError(
+        restoreError instanceof Error
+          ? restoreError.message
+          : "Could not restore published homepage.",
       );
     } finally {
       setSaving(false);
@@ -868,7 +975,9 @@ export default function TenantHomepageLayoutPage() {
             </a>
           ) : null}
           <Button
-            onClick={() => void saveLayout()}
+            type="button"
+            variant="outline"
+            onClick={() => void saveDraftLayout()}
             disabled={
               !layout ||
               loading ||
@@ -883,7 +992,25 @@ export default function TenantHomepageLayoutPage() {
             ) : (
               <Save className="mr-2 size-4" />
             )}
-            {saving ? "Publishing..." : "Publish changes"}
+            Save Draft
+          </Button>
+          <Button
+            type="button"
+            onClick={() => void publishLayout()}
+            disabled={
+              !layout ||
+              loading ||
+              saving ||
+              !breakingStoriesValid ||
+              !hasVisibleStories
+            }
+          >
+            {saving ? (
+              <LoaderCircle className="mr-2 size-4 animate-spin" />
+            ) : (
+              <Save className="mr-2 size-4" />
+            )}
+            Publish
           </Button>
         </div>
       </div>
@@ -1506,6 +1633,50 @@ export default function TenantHomepageLayoutPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="grid gap-5 md:grid-cols-2">
+                  <section className="space-y-3 rounded-xl border p-4 md:col-span-2">
+                    <div>
+                      <h2 className="font-semibold">Published versions</h2>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        Restore an earlier published homepage. Restoration
+                        updates both draft and public published versions.
+                      </p>
+                    </div>
+                    {publishRevisions.length ? (
+                      <div className="space-y-2">
+                        {publishRevisions.map((revision) => (
+                          <div
+                            key={revision.id}
+                            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2"
+                          >
+                            <div>
+                              <p className="text-sm font-medium">
+                                {new Date(revision.publishedAt).toLocaleString()}
+                              </p>
+                              <p className="text-xs text-muted-foreground">
+                                {revision.themeId} · {revision.locale} ·{" "}
+                                {revision.widgets.filter((item) => item.enabled).length}{" "}
+                                enabled sections
+                              </p>
+                            </div>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={saving}
+                              onClick={() =>
+                                void restorePublishedRevision(revision.id)
+                              }
+                            >
+                              Restore
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        No published homepage versions yet.
+                      </p>
+                    )}
+                  </section>
                   <section className="space-y-3 rounded-xl border p-4">
                     <div>
                       <h2 className="font-semibold">Download offline backup</h2>

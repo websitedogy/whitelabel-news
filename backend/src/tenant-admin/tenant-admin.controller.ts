@@ -336,6 +336,56 @@ export class TenantAdminController {
     return this.homepageLayoutService.updateLayout(tenant.id, auth.userId, dto);
   }
 
+  @Put('homepage-layout/draft')
+  saveHomepageDraft(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Body() dto: UpdateHomepageLayoutDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.homepageLayoutService.saveDraft(tenant.id, auth.userId, dto);
+  }
+
+  @Post('homepage-layout/publish')
+  publishHomepageLayout(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Body() dto: UpdateHomepageLayoutDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.homepageLayoutService.publishLayout(tenant.id, auth.userId, dto);
+  }
+
+  @Get('homepage-layout/revisions')
+  listHomepagePublishRevisions(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.homepageLayoutService.listPublishRevisions(tenant.id);
+  }
+
+  @Post('homepage-layout/revisions/:revisionId/restore')
+  restoreHomepagePublishRevision(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('revisionId') revisionId: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.homepageLayoutService.restorePublishedRevision(
+      tenant.id,
+      auth.userId,
+      revisionId,
+    );
+  }
+
   @Get('categories')
   listArticleCategories(
     @CurrentTenant() tenant: AuthorizedTenantContext | undefined,

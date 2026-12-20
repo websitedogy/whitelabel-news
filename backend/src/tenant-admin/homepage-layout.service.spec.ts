@@ -104,6 +104,84 @@ describe('HomepageLayoutService', () => {
     );
   });
 
+  it('saveDraft preserves the currently published canvas', async () => {
+    const publishedCanvas = {
+      rows: [
+        {
+          id: 'published-row',
+          columns: [
+            { id: 'published-column', width: 100, widgets: [] },
+          ],
+        },
+      ],
+      customCss: '',
+    };
+    const draftCanvas = {
+      rows: [
+        {
+          id: 'draft-row',
+          columns: [
+            { id: 'draft-column', width: 100, widgets: [] },
+          ],
+        },
+      ],
+      customCss: '',
+    };
+    const tx = {
+      query: vi.fn(async (config: { text: string; values?: unknown[] }) => {
+        if (config.text.includes('FROM "TenantHomepageConfig"')) {
+          return { rows: [{ publishedCanvasLayout: publishedCanvas }] };
+        }
+        return {
+          rows: [
+            {
+              themeId: 'modern',
+              locale: 'te-IN',
+              widgets: [
+                { type: 'featured-story', enabled: true },
+                { type: 'latest-stories', enabled: true },
+                { type: 'headline-ticker', enabled: true },
+                { type: 'category-feed', enabled: false },
+                { type: 'newsroom-note', enabled: false },
+              ],
+              breakingStories: [],
+              canvasLayout: draftCanvas,
+              publishedCanvasLayout: publishedCanvas,
+              updatedAt: new Date('2026-12-20T00:00:00.000Z'),
+            },
+          ],
+        };
+      }),
+    };
+    const service = new HomepageLayoutService(
+      {
+        withTenantTransaction: vi.fn(
+          async (_tenantId: string, callback: (client: typeof tx) => unknown) =>
+            callback(tx),
+        ),
+      } as unknown as DatabaseService,
+      { recordTenantEvent: vi.fn() } as unknown as AuditService,
+    );
+    const dto = {
+      themeId: 'modern',
+      locale: 'te-IN',
+      breakingStories: [],
+      canvas: draftCanvas,
+      widgets: [
+        { type: 'featured-story', enabled: true },
+        { type: 'latest-stories', enabled: true },
+        { type: 'headline-ticker', enabled: true },
+        { type: 'category-feed', enabled: false },
+        { type: 'newsroom-note', enabled: false },
+      ],
+    } as UpdateHomepageLayoutDto;
+
+    const result = await service.saveDraft('tenant-a', 'admin-a', dto);
+
+    expect(result.canvas).toEqual(draftCanvas);
+    expect(result.publishedCanvas).toEqual(publishedCanvas);
+  });
+
   it('rejects a layout without any story widget enabled', async () => {
     const withTenantTransaction = vi.fn();
     const service = new HomepageLayoutService(
