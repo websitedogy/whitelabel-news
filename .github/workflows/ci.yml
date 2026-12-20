@@ -42,6 +42,11 @@ jobs:
           npm run build
           test -f dist/main.js
           test -f dist/worker.js
+      - name: Verify EC2 API and worker service definitions
+        working-directory: backend
+        run: |
+          grep -Fq 'ExecStart=/usr/bin/node dist/main.js' ../deploy/systemd/whitelabel-news-api.service
+          grep -Fq 'ExecStart=/usr/bin/node dist/worker.js' ../deploy/systemd/whitelabel-news-worker.service
       - name: Run backend tests
         working-directory: backend
         run: npm test

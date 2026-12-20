@@ -9,7 +9,15 @@ Build the backend once with `npm ci && npm run build`, then configure two long-r
 
 The worker registers the recurring subscription lifecycle scheduler at startup and processes scheduled article jobs. Confirm both process types are healthy after deployment, then verify the `subscriptions-process-due` BullMQ scheduler exists and exercise a scheduled article in staging.
 
-There is currently no production hosting manifest in this repository. Add these two commands to the actual hosting provider's process configuration and verify its worker replica count before claiming production readiness.
+For systemd-based AWS EC2 instances, the repository includes service units in `deploy/systemd/`. Install both units, configure `/etc/whitelabel-news/backend.env` with the production runtime variables, then enable and start both:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now whitelabel-news-api.service whitelabel-news-worker.service
+sudo systemctl is-active whitelabel-news-api.service whitelabel-news-worker.service
+```
+
+The service units expect the release at `/opt/whitelabel-news/backend`, a `whitelabel-news` system user/group, and Node at `/usr/bin/node`. Use the same release and environment file for API and worker. Store the environment file with root ownership and restrictive permissions. For other hosting platforms, configure the two process commands separately and keep at least one worker instance running.
 
 ## Revision-table permissions
 
