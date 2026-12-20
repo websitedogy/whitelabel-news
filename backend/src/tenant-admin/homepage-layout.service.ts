@@ -12,6 +12,7 @@ import {
 import type { UpdateHomepageLayoutDto } from './homepage-layout.dto.js';
 import { sanitizeTenantCss } from './tenant-css-sanitizer.js';
 import { sanitizeWidgetSettings } from './widget-settings-sanitizer.js';
+import { validateAndSanitizeCanvas } from './canvas-validation.js';
 
 export interface StoredHomepageLayout extends HomepageLayoutConfig {
   updatedAt: Date | null;
@@ -20,19 +21,7 @@ export interface StoredHomepageLayout extends HomepageLayoutConfig {
 function sanitizePageBuilderCanvas(
   canvas: PageBuilderCanvasConfig,
 ): PageBuilderCanvasConfig {
-  return {
-    ...canvas,
-    customCss: sanitizeTenantCss(canvas.customCss),
-    rows: canvas.rows.map((row) => ({
-      ...row,
-      columns: row.columns.map((column) => ({
-        ...column,
-        widgets: column.widgets.map((widget) =>
-          sanitizeWidgetSettings(widget),
-        ),
-      })),
-    })),
-  };
+  return validateAndSanitizeCanvas(canvas);
 }
 
 @Injectable()

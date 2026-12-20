@@ -12,6 +12,7 @@ import {
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -36,6 +37,7 @@ export class HomepageWidgetDto {
 export class PageBuilderWidgetDto {
   @IsString()
   @MaxLength(100)
+  @Matches(/^[a-zA-Z0-9_-]{1,100}$/)
   id!: string;
 
   @IsString()
@@ -49,10 +51,12 @@ export class PageBuilderWidgetDto {
 export class PageBuilderColumnDto {
   @IsString()
   @MaxLength(100)
+  @Matches(/^[a-zA-Z0-9_-]{1,100}$/)
   id!: string;
 
   @IsNumber()
   @Min(10)
+  @Max(100)
   width!: number;
 
   @IsArray()
@@ -65,9 +69,11 @@ export class PageBuilderColumnDto {
 export class PageBuilderRowDto {
   @IsString()
   @MaxLength(100)
+  @Matches(/^[a-zA-Z0-9_-]{1,100}$/)
   id!: string;
 
   @IsArray()
+  @ArrayMinSize(1)
   @ArrayMaxSize(6)
   @ValidateNested({ each: true })
   @Type(() => PageBuilderColumnDto)
@@ -76,6 +82,7 @@ export class PageBuilderRowDto {
   @IsOptional()
   @IsInt()
   @Min(0)
+  @Max(100)
   gap?: number;
 
   @IsOptional()

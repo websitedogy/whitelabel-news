@@ -464,6 +464,53 @@ export default function TenantHomepageLayoutPage() {
     setSuccess(null);
   }
 
+  function validateCanvasLocally(
+    canvas: PageBuilderCanvasConfig | null | undefined,
+  ): string | null {
+    if (!canvas) return null;
+    if (canvas.rows.length > 50) {
+      return "A canvas cannot contain more than 50 rows.";
+    }
+    const rowIds = new Set<string>();
+    const columnIds = new Set<string>();
+    const widgetIds = new Set<string>();
+    for (const row of canvas.rows) {
+      if (!row.id || rowIds.has(row.id)) {
+        return "Row IDs must be present and unique.";
+      }
+      rowIds.add(row.id);
+      if (!row.columns.length || row.columns.length > 6) {
+        return "Each row must contain 1–6 columns.";
+      }
+      const widthTotal = row.columns.reduce(
+        (total, column) => total + column.width,
+        0,
+      );
+      if (Math.abs(widthTotal - 100) > 0.001) {
+        return "Each row's column widths must total exactly 100.";
+      }
+      for (const column of row.columns) {
+        if (!column.id || columnIds.has(column.id)) {
+          return "Column IDs must be present and unique.";
+        }
+        columnIds.add(column.id);
+        if (column.width < 10 || column.width > 100) {
+          return "Column widths must be between 10 and 100.";
+        }
+        if (column.widgets.length > 20) {
+          return "A column cannot contain more than 20 widgets.";
+        }
+        for (const widget of column.widgets) {
+          if (!widget.id || widgetIds.has(widget.id)) {
+            return "Widget IDs must be present and unique.";
+          }
+          widgetIds.add(widget.id);
+        }
+      }
+    }
+    return null;
+  }
+
   function addCanvasRow(columnCount = 1) {
     updateCanvas((canvas) => ({
       ...canvas,
@@ -702,6 +749,11 @@ export default function TenantHomepageLayoutPage() {
 
   async function saveDraftLayout() {
     if (!layout) return;
+    const canvasError = validateCanvasLocally(layout.canvas);
+    if (canvasError) {
+      setError(canvasError);
+      return;
+    }
     setSaving(true);
     setError(null);
     setSuccess(null);
@@ -745,6 +797,11 @@ export default function TenantHomepageLayoutPage() {
 
   async function publishLayout() {
     if (!layout) return;
+    const canvasError = validateCanvasLocally(layout.canvas);
+    if (canvasError) {
+      setError(canvasError);
+      return;
+    }
     setSaving(true);
     setError(null);
     setSuccess(null);
