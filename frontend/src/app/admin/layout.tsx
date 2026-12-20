@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   Loader2,
   LayoutTemplate,
+  MousePointer2,
   Megaphone,
   Puzzle,
   Menu as MenuIcon,
@@ -68,6 +69,11 @@ const TENANT_ADMIN_NAV = [
     label: "Homepage Layout",
     href: "/admin/homepage",
     icon: <LayoutTemplate className="size-4" />,
+  },
+  {
+    label: "Visual Builder",
+    href: "/admin/builder",
+    icon: <MousePointer2 className="size-4" />,
   },
   {
     label: "Menus",

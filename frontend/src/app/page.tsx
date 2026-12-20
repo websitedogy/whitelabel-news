@@ -89,6 +89,36 @@ export default async function Home({
   const categoryFilter = filters?.category?.trim().toLowerCase();
   const typeFilter = filters?.type?.trim().toUpperCase();
   const searchQuery = filters?.q?.trim() ?? "";
+  const visualPages = (
+    Array.isArray(site.websiteConfig?.pages)
+      ? site.websiteConfig.pages
+      : []
+  ) as Array<{
+    targetType: string;
+    targetId: string;
+    status: "DRAFT" | "PUBLISHED";
+    publishedCanvas?: HomepageLayoutConfig["publishedCanvas"];
+  }>;
+  const visualPage =
+    (categoryFilter
+      ? visualPages.find(
+          (page) =>
+            page.status === "PUBLISHED" &&
+            page.targetType === "category" &&
+            page.targetId === categoryFilter,
+        )
+      : undefined) ??
+    visualPages.find(
+      (page) =>
+        page.status === "PUBLISHED" &&
+        page.targetType === "homepage",
+    );
+  const homepageLayout: HomepageLayoutConfig = visualPage?.publishedCanvas
+    ? {
+        ...site.homepageLayout,
+        publishedCanvas: visualPage.publishedCanvas,
+      }
+    : site.homepageLayout;
   const visibleArticles = site.articles.filter((article) => {
     if (
       categoryFilter &&
@@ -133,7 +163,7 @@ export default async function Home({
     return (
       <DemoNewsHomepage
         tenant={site.tenant}
-        homepageLayout={site.homepageLayout}
+        homepageLayout={homepageLayout}
         articles={visibleArticles}
         navigationItems={navigationItems}
         siteDomain={hostname}

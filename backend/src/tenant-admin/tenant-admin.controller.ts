@@ -43,7 +43,10 @@ import {
 import { UpdateHomepageLayoutDto } from './homepage-layout.dto.js';
 import { HomepageLayoutService } from './homepage-layout.service.js';
 import { TenantAdminService } from './tenant-admin.service.js';
-import { UpdateWebsiteConfigDto } from './website-config.dto.js';
+import {
+  UpdateWebsiteConfigDto,
+  VisualPagePayloadDto,
+} from './website-config.dto.js';
 import { WebsiteConfigService } from './website-config.service.js';
 
 @RequireRoles('OWNER', 'ADMIN')
@@ -359,6 +362,76 @@ export class TenantAdminController {
       throw new ForbiddenException('Authorized tenant context required.');
     }
     return this.websiteConfigService.updateConfig(tenant.id, auth.userId, dto);
+  }
+
+  @Put('website-config/visual/draft')
+  saveVisualPageDraft(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Body() dto: VisualPagePayloadDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.websiteConfigService.saveVisualDraft(
+      tenant.id,
+      auth.userId,
+      dto.targetType,
+      dto.targetId,
+      dto.title ?? dto.targetId,
+      dto.draftCanvas,
+    );
+  }
+
+  @Post('website-config/visual/publish')
+  publishVisualPage(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Body() dto: VisualPagePayloadDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.websiteConfigService.publishVisualDraft(
+      tenant.id,
+      auth.userId,
+      dto.targetType,
+      dto.targetId,
+      dto.title ?? dto.targetId,
+      dto.draftCanvas,
+    );
+  }
+
+  @Get('website-config/visual/revisions')
+  listVisualPageRevisions(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @Query('targetType') targetType: string,
+    @Query('targetId') targetId: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.websiteConfigService.listVisualRevisions(
+      tenant.id,
+      targetType,
+      targetId,
+    );
+  }
+
+  @Post('website-config/visual/revisions/:revisionId/restore')
+  restoreVisualPageRevision(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('revisionId') revisionId: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.websiteConfigService.restoreVisualRevision(
+      tenant.id,
+      auth.userId,
+      revisionId,
+    );
   }
 
   @Put('homepage-layout/draft')

@@ -17,7 +17,7 @@ interface WebsitePage {
 }
 
 interface WebsiteConfigResponse {
-  pages: WebsitePage[];
+  pages: Array<WebsitePage & { targetType?: string }>;
 }
 
 export default function TenantAdminPagesPage() {
@@ -37,13 +37,15 @@ export default function TenantAdminPagesPage() {
           { token },
         );
         if (active) setPages(
-          (result.pages ?? []).map((page) => ({
+          (result.pages ?? [])
+            .filter((page) => !page.targetType)
+            .map((page) => ({
             id: String(page.id),
             title: String(page.title ?? ""),
             slug: String(page.slug ?? ""),
             status: page.status === "PUBLISHED" ? "PUBLISHED" : "DRAFT",
             content: String(page.content ?? ""),
-          })),
+            })),
         );
       } catch (loadError) {
         if (active) setError(loadError instanceof Error ? loadError.message : "Could not load pages.");

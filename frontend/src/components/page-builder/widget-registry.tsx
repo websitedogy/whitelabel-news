@@ -3,6 +3,15 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { PageBuilderWidgetConfig, PageBuilderWidgetType } from "@/lib/homepage-layout";
+export type {
+  PageBuilderWidgetConfig,
+  PageBuilderWidgetType,
+  PageBuilderCanvasConfig,
+  PageBuilderRowConfig,
+} from "@/lib/homepage-layout";
+export {
+  PAGE_BUILDER_WIDGET_TYPES,
+} from "@/lib/homepage-layout";
 import type { TenantNewsStory } from "@/lib/tenant-news-stories";
 import { NewsStoryImage } from "@/components/public-site/news-story-image";
 import { RichTextEditor } from "@/components/editor/rich-text-editor";

@@ -19,7 +19,11 @@ import {
   getPublicSiteCopy,
 } from "@/lib/public-site-copy";
 import { buildTenantNewsStories } from "@/lib/tenant-news-stories";
-import { NEWS_THEME_TEMPLATES } from "@/lib/homepage-layout";
+import {
+  NEWS_THEME_TEMPLATES,
+  type PageBuilderCanvasConfig,
+} from "@/lib/homepage-layout";
+import { PublicPageCanvas } from "@/components/page-builder/public-page-canvas";
 
 export async function generateMetadata({
   params,
@@ -80,6 +84,18 @@ export default async function PublicArticlePage({
   const { tenant, article } = data;
   const category = article.categories?.[0];
   const tenantHeadlines = buildTenantNewsStories(site.articles, tenant.locale);
+  const articleCanvasPage = (
+    Array.isArray(site.websiteConfig?.pages)
+      ? site.websiteConfig.pages
+      : []
+  ).find(
+    (page) =>
+      page.targetType === "article" &&
+      page.targetId === slug &&
+      page.status === "PUBLISHED",
+  ) as
+    | { publishedCanvas?: PageBuilderCanvasConfig }
+    | undefined;
   const themeTemplate = NEWS_THEME_TEMPLATES.find(
     (item) => item.id === tenant.themeId,
   );
@@ -108,6 +124,14 @@ export default async function PublicArticlePage({
         navigationItems={buildNewsPortalNavigation(navigationItems)}
         breakingStories={[article.title]}
       />
+      {articleCanvasPage?.publishedCanvas?.rows.length ? (
+        <PublicPageCanvas
+          canvas={articleCanvasPage.publishedCanvas}
+          newsStories={tenantHeadlines}
+          breakingStories={[article.title]}
+          featuredStory={tenantHeadlines[0]}
+        />
+      ) : null}
       <div className="news-article-page">
         <nav className="news-article-breadcrumbs" aria-label="Breadcrumb">
           <Link href="/">హోమ్</Link>

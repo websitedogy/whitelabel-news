@@ -1,13 +1,11 @@
-import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
-  IsBoolean,
+  IsIn,
   IsObject,
   IsOptional,
   IsString,
   MaxLength,
-  ValidateNested,
 } from 'class-validator';
 
 export class UpdateWebsiteConfigDto {
@@ -34,4 +32,23 @@ export class UpdateWebsiteConfigDto {
   @IsArray()
   @ArrayMaxSize(50)
   addons?: Record<string, unknown>[];
+}
+
+export class VisualPagePayloadDto {
+  @IsString()
+  @MaxLength(20)
+  @IsIn(['homepage', 'article', 'category', 'static', 'contact', 'about'])
+  targetType!: 'homepage' | 'article' | 'category' | 'static' | 'contact' | 'about';
+
+  @IsString()
+  @MaxLength(200)
+  targetId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  title?: string;
+
+  @IsObject()
+  draftCanvas!: Record<string, unknown>;
 }
