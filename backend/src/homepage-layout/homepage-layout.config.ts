@@ -30,10 +30,101 @@ export const PAGE_BUILDER_WIDGET_TYPES = [
 export type PageBuilderWidgetType =
   (typeof PAGE_BUILDER_WIDGET_TYPES)[number];
 
+export interface PageBuilderWidgetRegistryEntry {
+  identifier: PageBuilderWidgetType;
+  displayName: string;
+  version: 1;
+  compatibleVersions: readonly number[];
+  defaultSettings: Record<string, unknown>;
+  configurationSchema: Record<
+    string,
+    'string' | 'number' | 'boolean' | 'string[]' | 'object[]'
+  >;
+}
+
+export const PAGE_BUILDER_WIDGET_REGISTRY: Record<
+  PageBuilderWidgetType,
+  PageBuilderWidgetRegistryEntry
+> = {
+  'headline-ticker': {
+    identifier: 'headline-ticker',
+    displayName: 'Headline ticker',
+    version: 1,
+    compatibleVersions: [1],
+    defaultSettings: { title: 'Breaking News', count: 8 },
+    configurationSchema: { title: 'string', count: 'number' },
+  },
+  'featured-story': {
+    identifier: 'featured-story',
+    displayName: 'Lead story',
+    version: 1,
+    compatibleVersions: [1],
+    defaultSettings: {},
+    configurationSchema: {},
+  },
+  'latest-stories': {
+    identifier: 'latest-stories',
+    displayName: 'Latest stories',
+    version: 1,
+    compatibleVersions: [1],
+    defaultSettings: { title: 'Latest News', categoryId: '', count: 8, imageRatio: '16:9', displayStyle: 'grid' },
+    configurationSchema: { title: 'string', categoryId: 'string', count: 'number', imageRatio: 'string', displayStyle: 'string' },
+  },
+  'category-feed': {
+    identifier: 'category-feed',
+    displayName: 'Category sections',
+    version: 1,
+    compatibleVersions: [1],
+    defaultSettings: {},
+    configurationSchema: {},
+  },
+  'newsroom-note': {
+    identifier: 'newsroom-note',
+    displayName: 'Newsroom introduction',
+    version: 1,
+    compatibleVersions: [1],
+    defaultSettings: { title: '' },
+    configurationSchema: { title: 'string' },
+  },
+  'trending-news': {
+    identifier: 'trending-news',
+    displayName: 'Trending news',
+    version: 1,
+    compatibleVersions: [1],
+    defaultSettings: { title: 'Trending News', count: 8, sort: 'newest' },
+    configurationSchema: { title: 'string', count: 'number', sort: 'string' },
+  },
+  'image-banner': {
+    identifier: 'image-banner',
+    displayName: 'Image banner',
+    version: 1,
+    compatibleVersions: [1],
+    defaultSettings: { title: '', imageUrl: '', linkUrl: '', altText: '' },
+    configurationSchema: { title: 'string', imageUrl: 'string', linkUrl: 'string', altText: 'string' },
+  },
+  'social-links': {
+    identifier: 'social-links',
+    displayName: 'Social links',
+    version: 1,
+    compatibleVersions: [1],
+    defaultSettings: { socialLinks: [] },
+    configurationSchema: { socialLinks: 'object[]' },
+  },
+  'html-content': {
+    identifier: 'html-content',
+    displayName: 'Rich HTML content',
+    version: 1,
+    compatibleVersions: [1],
+    defaultSettings: { title: '', content: '' },
+    configurationSchema: { title: 'string', content: 'string' },
+  },
+};
+
 export interface PageBuilderWidgetConfig {
   id: string;
   type: PageBuilderWidgetType;
   settings: Record<string, unknown>;
+  version?: number;
 }
 
 export interface PageBuilderColumnConfig {

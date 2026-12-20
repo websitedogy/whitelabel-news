@@ -17,7 +17,10 @@ import {
 import { useAuth } from "@/lib/native-auth";
 import { useWorkspaceContext } from "@/components/dashboard/workspace-context";
 import { apiFetch } from "@/lib/api-client";
-import { RichTextEditor } from "@/components/editor/rich-text-editor";
+import {
+  WIDGET_REGISTRY,
+  getWidgetRegistryEntry,
+} from "@/components/page-builder/widget-registry";
 import { DemoNewsHomepage } from "@/components/public-site/demo-news-homepage";
 import type { PublicArticleItem, PublicTenantInfo } from "@/lib/public-site";
 import type { PublicNavigationItem } from "@/components/public-site/public-site-header";
@@ -157,6 +160,10 @@ function parsePageBuilderCanvas(value: unknown): PageBuilderCanvasConfig | null 
           id: rawWidget.id,
           type: rawWidget.type as PageBuilderWidgetType,
           settings: rawWidget.settings,
+          version:
+            typeof rawWidget.version === "number"
+              ? rawWidget.version
+              : WIDGET_REGISTRY[rawWidget.type as PageBuilderWidgetType].version,
         });
       }
       columns.push({
@@ -555,24 +562,9 @@ export default function TenantHomepageLayoutPage() {
     columnId: string,
     type: PageBuilderWidgetType,
   ) {
+    const entry = getWidgetRegistryEntry(type);
     const defaultSettings: Record<string, unknown> =
-      type === "image-banner"
-        ? { title: "", imageUrl: "", linkUrl: "", altText: "" }
-        : type === "social-links"
-          ? { label: "Follow us", socialLinks: [] }
-          : type === "html-content"
-            ? { title: "", content: "" }
-            : type === "trending-news"
-              ? { title: "Trending News", count: 8, sort: "newest" }
-              : type === "latest-stories"
-                ? {
-                    title: "Latest News",
-                    categoryId: "",
-                    count: 8,
-                    imageRatio: "16:9",
-                    displayStyle: "grid",
-                  }
-                : {};
+      entry?.defaultSettings ?? {};
     updateCanvas((canvas) => ({
       ...canvas,
       rows: canvas.rows.map((row) =>
@@ -589,6 +581,7 @@ export default function TenantHomepageLayoutPage() {
                           id: createBuilderId("widget"),
                           type,
                           settings: defaultSettings,
+                          version: entry?.version ?? 1,
                         },
                       ],
                     }
@@ -1427,7 +1420,7 @@ export default function TenantHomepageLayoutPage() {
                                   </option>
                                   {PAGE_BUILDER_WIDGET_TYPES.map((type) => (
                                     <option key={type} value={type}>
-                                      {type.replaceAll("-", " ")}
+                                      {WIDGET_REGISTRY[type].displayName}
                                     </option>
                                   ))}
                                 </select>
@@ -1471,264 +1464,26 @@ export default function TenantHomepageLayoutPage() {
                                         <Trash2 className="size-3.5 text-destructive" />
                                       </Button>
                                     </div>
-                                    {widget.type === "image-banner" ? (
-                                      <div className="grid gap-2">
-                                        <label className="grid gap-1 text-[11px]">
-                                          Image URL
-                                          <input
-                                            value={String(widget.settings.imageUrl ?? "")}
-                                            onChange={(event) =>
-                                              updateCanvasWidgetSettings(row.id, column.id, widget.id, {
-                                                ...widget.settings,
-                                                imageUrl: event.target.value,
-                                              })
-                                            }
-                                            className="h-8 rounded border px-2 text-xs"
-                                            placeholder="https://..."
-                                          />
-                                        </label>
-                                        <label className="grid gap-1 text-[11px]">
-                                          Alt text
-                                          <input
-                                            value={String(widget.settings.altText ?? "")}
-                                            onChange={(event) =>
-                                              updateCanvasWidgetSettings(row.id, column.id, widget.id, {
-                                                ...widget.settings,
-                                                altText: event.target.value,
-                                              })
-                                            }
-                                            className="h-8 rounded border px-2 text-xs"
-                                          />
-                                        </label>
-                                        <label className="grid gap-1 text-[11px]">
-                                          Banner title
-                                          <input
-                                            value={String(widget.settings.title ?? "")}
-                                            onChange={(event) =>
-                                              updateCanvasWidgetSettings(row.id, column.id, widget.id, {
-                                                ...widget.settings,
-                                                title: event.target.value,
-                                              })
-                                            }
-                                            className="h-8 rounded border px-2 text-xs"
-                                          />
-                                        </label>
-                                        <label className="grid gap-1 text-[11px]">
-                                          Click link
-                                          <input
-                                            value={String(widget.settings.linkUrl ?? "")}
-                                            onChange={(event) =>
-                                              updateCanvasWidgetSettings(row.id, column.id, widget.id, {
-                                                ...widget.settings,
-                                                linkUrl: event.target.value,
-                                              })
-                                            }
-                                            className="h-8 rounded border px-2 text-xs"
-                                            placeholder="https://..."
-                                          />
-                                        </label>
-                                      </div>
-                                    ) : null}
-
-                                    {widget.type === "social-links" ? (
-                                      <div className="grid gap-2">
-                                        {(["Facebook", "X", "Instagram", "YouTube", "LinkedIn"] as const).map((platform) => {
-                                          const links = Array.isArray(widget.settings.socialLinks)
-                                            ? (widget.settings.socialLinks as Array<{label:string;url:string}>)
-                                            : [];
-                                          const link = links.find((item) => item.label === platform);
-                                          return (
-                                            <label key={platform} className="grid gap-1 text-[11px]">
-                                              {platform} URL
-                                              <input
-                                                value={link?.url ?? ""}
-                                                onChange={(event) =>
-                                                  updateCanvasWidgetSettings(row.id, column.id, widget.id, {
-                                                    ...widget.settings,
-                                                    socialLinks: [
-                                                      ...links.filter((item) => item.label !== platform),
-                                                      ...(event.target.value
-                                                        ? [{ label: platform, url: event.target.value }]
-                                                        : []),
-                                                    ],
-                                                  })
-                                                }
-                                                className="h-8 rounded border px-2 text-xs"
-                                                placeholder="https://..."
-                                              />
-                                            </label>
-                                          );
-                                        })}
-                                      </div>
-                                    ) : null}
-
-                                    {widget.type === "html-content" ? (
-                                      <div className="grid gap-2">
-                                        <label className="grid gap-1 text-[11px]">
-                                          Section title
-                                          <input
-                                            value={String(widget.settings.title ?? "")}
-                                            onChange={(event) =>
-                                              updateCanvasWidgetSettings(row.id, column.id, widget.id, {
-                                                ...widget.settings,
-                                                title: event.target.value,
-                                              })
-                                            }
-                                            className="h-8 rounded border px-2 text-xs"
-                                          />
-                                        </label>
-                                        <div className="max-h-[260px] overflow-auto">
-                                          <RichTextEditor
-                                            content={String(widget.settings.content ?? "")}
-                                            placeholder="Add rich widget content..."
-                                            className="max-h-[260px]"
-                                            onChange={(html) =>
-                                              updateCanvasWidgetSettings(row.id, column.id, widget.id, {
-                                                ...widget.settings,
-                                                content: html,
-                                              })
-                                            }
-                                          />
-                                        </div>
-                                      </div>
-                                    ) : null}
-
-                                    {widget.type === "trending-news" ? (
-                                      <div className="grid gap-2">
-                                        <label className="grid gap-1 text-[11px]">
-                                          Widget title
-                                          <input
-                                            value={String(widget.settings.title ?? "Trending News")}
-                                            onChange={(event) =>
-                                              updateCanvasWidgetSettings(row.id, column.id, widget.id, {
-                                                ...widget.settings,
-                                                title: event.target.value,
-                                              })
-                                            }
-                                            className="h-8 rounded border px-2 text-xs"
-                                          />
-                                        </label>
-                                        <label className="grid gap-1 text-[11px]">
-                                          Story count
-                                          <input
-                                            type="number"
-                                            min={1}
-                                            max={20}
-                                            value={Number(widget.settings.count ?? 8)}
-                                            onChange={(event) =>
-                                              updateCanvasWidgetSettings(row.id, column.id, widget.id, {
-                                                ...widget.settings,
-                                                count: Math.max(1, Math.min(20, Number(event.target.value))),
-                                              })
-                                            }
-                                            className="h-8 rounded border px-2 text-xs"
-                                          />
-                                        </label>
-                                        <label className="grid gap-1 text-[11px]">
-                                          Sort
-                                          <select
-                                            value={String(widget.settings.sort ?? "newest")}
-                                            onChange={(event) =>
-                                              updateCanvasWidgetSettings(row.id, column.id, widget.id, {
-                                                ...widget.settings,
-                                                sort: event.target.value,
-                                              })
-                                            }
-                                            className="h-8 rounded border px-2 text-xs"
-                                          >
-                                            <option value="newest">Newest first</option>
-                                            <option value="popular">Popular first</option>
-                                          </select>
-                                        </label>
-                                      </div>
-                                    ) : null}
-
-                                    {widget.type === "latest-stories" ? (
-                                      <div className="grid gap-2">
-                                        <label className="grid gap-1 text-[11px]">
-                                          Widget title
-                                          <input
-                                            value={String(widget.settings.title ?? "Latest News")}
-                                            onChange={(event) =>
-                                              updateCanvasWidgetSettings(row.id, column.id, widget.id, {
-                                                ...widget.settings,
-                                                title: event.target.value,
-                                              })
-                                            }
-                                            className="h-8 rounded border px-2 text-xs"
-                                          />
-                                        </label>
-                                        <label className="grid gap-1 text-[11px]">
-                                          Category
-                                          <select
-                                            value={String(widget.settings.categoryId ?? "")}
-                                            onChange={(event) =>
-                                              updateCanvasWidgetSettings(row.id, column.id, widget.id, {
-                                                ...widget.settings,
-                                                categoryId: event.target.value,
-                                              })
-                                            }
-                                            className="h-8 rounded border px-2 text-xs"
-                                          >
-                                            <option value="">All categories</option>
-                                            {categoryOptions.map((category) => (
-                                              <option key={category.id} value={category.id}>
-                                                {category.parentName ? `${category.parentName} › ` : ""}{category.name}
-                                              </option>
-                                            ))}
-                                          </select>
-                                        </label>
-                                        <label className="grid gap-1 text-[11px]">
-                                          Story count
-                                          <input
-                                            type="number"
-                                            min={1}
-                                            max={20}
-                                            value={Number(widget.settings.count ?? 8)}
-                                            onChange={(event) =>
-                                              updateCanvasWidgetSettings(row.id, column.id, widget.id, {
-                                                ...widget.settings,
-                                                count: Math.max(1, Math.min(20, Number(event.target.value))),
-                                              })
-                                            }
-                                            className="h-8 rounded border px-2 text-xs"
-                                          />
-                                        </label>
-                                        <label className="grid gap-1 text-[11px]">
-                                          Image ratio
-                                          <select
-                                            value={String(widget.settings.imageRatio ?? "16:9")}
-                                            onChange={(event) =>
-                                              updateCanvasWidgetSettings(row.id, column.id, widget.id, {
-                                                ...widget.settings,
-                                                imageRatio: event.target.value,
-                                              })
-                                            }
-                                            className="h-8 rounded border px-2 text-xs"
-                                          >
-                                            <option value="16:9">16:9</option>
-                                            <option value="4:3">4:3</option>
-                                            <option value="1:1">Square</option>
-                                          </select>
-                                        </label>
-                                        <label className="grid gap-1 text-[11px]">
-                                          Display style
-                                          <select
-                                            value={String(widget.settings.displayStyle ?? "grid")}
-                                            onChange={(event) =>
-                                              updateCanvasWidgetSettings(row.id, column.id, widget.id, {
-                                                ...widget.settings,
-                                                displayStyle: event.target.value,
-                                              })
-                                            }
-                                            className="h-8 rounded border px-2 text-xs"
-                                          >
-                                            <option value="grid">Grid</option>
-                                            <option value="cards">Cards</option>
-                                          </select>
-                                        </label>
-                                      </div>
-                                    ) : null}
+                                    {(() => {
+                                      const entry =
+                                        getWidgetRegistryEntry(widget.type);
+                                      if (!entry) return null;
+                                      const EditorComponent = entry.Editor;
+                                      return (
+                                        <EditorComponent
+                                          widget={widget}
+                                          categoryOptions={categoryOptions}
+                                          onChange={(settings) =>
+                                            updateCanvasWidgetSettings(
+                                              row.id,
+                                              column.id,
+                                              widget.id,
+                                              settings,
+                                            )
+                                          }
+                                        />
+                                      );
+                                    })()}
                                   </div>
                                 ))}
                                 {column.widgets.length === 0 ? (

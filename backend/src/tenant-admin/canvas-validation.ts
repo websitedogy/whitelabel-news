@@ -5,6 +5,7 @@ import type {
 } from '../homepage-layout/homepage-layout.config.js';
 import { sanitizeWidgetSettings } from './widget-settings-sanitizer.js';
 import { sanitizeTenantCss } from './tenant-css-sanitizer.js';
+import { PAGE_BUILDER_WIDGET_REGISTRY } from '../homepage-layout/homepage-layout.config.js';
 
 function reject(message: string): never {
   throw new BadRequestException(`Invalid page builder canvas: ${message}`);
@@ -91,7 +92,18 @@ export function validateAndSanitizeCanvas(
         validateId(widget.id, 'Widget');
         if (widgetIds.has(widget.id)) reject(`duplicate widget ID "${widget.id}"`);
         widgetIds.add(widget.id);
-        return sanitizeWidgetSettings(widget as PageBuilderWidgetConfig);
+        const entry = PAGE_BUILDER_WIDGET_REGISTRY[widget.type];
+        if (!entry) reject(`unsupported widget type "${widget.type}"`);
+        if (
+          widget.version !== undefined &&
+          !entry.compatibleVersions.includes(widget.version)
+        ) {
+          reject(`widget "${widget.id}" version is incompatible`);
+        }
+        return {
+          ...sanitizeWidgetSettings(widget as PageBuilderWidgetConfig),
+          version: entry.version,
+        };
       });
 
       return {

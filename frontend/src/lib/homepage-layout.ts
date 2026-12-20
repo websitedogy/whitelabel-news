@@ -78,6 +78,7 @@ export interface PageBuilderWidgetConfig {
   id: string;
   type: PageBuilderWidgetType;
   settings: PageBuilderWidgetSettings;
+  version?: number;
 }
 
 export interface SocialLinkSetting {

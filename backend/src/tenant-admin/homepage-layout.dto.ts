@@ -46,6 +46,12 @@ export class PageBuilderWidgetDto {
 
   @IsObject()
   settings!: Record<string, unknown>;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  version?: number;
 }
 
 export class PageBuilderColumnDto {

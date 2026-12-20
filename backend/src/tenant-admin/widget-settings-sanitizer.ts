@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type { PageBuilderWidgetConfig } from '../homepage-layout/homepage-layout.config.js';
+import { PAGE_BUILDER_WIDGET_REGISTRY } from '../homepage-layout/homepage-layout.config.js';
 
 function reject(message: string): never {
   throw new BadRequestException(`Invalid widget settings: ${message}`);
@@ -51,6 +52,14 @@ function sanitizeRichHtml(value: unknown): string {
 export function sanitizeWidgetSettings(
   widget: PageBuilderWidgetConfig,
 ): PageBuilderWidgetConfig {
+  const registryEntry = PAGE_BUILDER_WIDGET_REGISTRY[widget.type];
+  if (!registryEntry) reject(`widget type "${widget.type}" is not registered`);
+  if (
+    widget.version !== undefined &&
+    !registryEntry.compatibleVersions.includes(widget.version)
+  ) {
+    reject(`widget "${widget.id}" version is incompatible`);
+  }
   const settings = widget.settings ?? {};
 
   if (widget.type === 'image-banner') {
