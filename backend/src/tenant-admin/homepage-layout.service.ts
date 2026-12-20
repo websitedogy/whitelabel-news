@@ -48,6 +48,18 @@ export class HomepageLayoutService {
         values: [tenantId],
       });
       const stored = result.rows[0];
+      const planResult = await tx.query<{ allowedThemeIds: HomepageThemeId[] }>({
+        text: `SELECT p."allowedThemeIds"
+          FROM "TenantSubscription" s
+          JOIN "Plan" p ON p.id = s."planId"
+          WHERE s."tenantId" = $1
+            AND s.status IN ('ACTIVE', 'TRIAL')
+          ORDER BY s."createdAt" DESC
+          LIMIT 1`,
+        values: [tenantId],
+      });
+      const availableThemeIds =
+        planResult.rows[0]?.allowedThemeIds ?? ['modern'];
       return stored
         ? {
             themeId: stored.themeId,
@@ -57,10 +69,12 @@ export class HomepageLayoutService {
             canvas: stored.canvasLayout ?? { rows: [], customCss: '' },
             publishedCanvas:
               stored.publishedCanvasLayout ?? { rows: [], customCss: '' },
+            availableThemeIds,
             updatedAt: stored.updatedAt,
           }
         : {
             ...DEFAULT_HOMEPAGE_LAYOUT,
+            availableThemeIds,
             widgets: DEFAULT_HOMEPAGE_LAYOUT.widgets.map((widget) => ({
               ...widget,
             })),
@@ -82,6 +96,27 @@ export class HomepageLayoutService {
     actorUserId: string,
     dto: UpdateHomepageLayoutDto,
   ): Promise<StoredHomepageLayout> {
+    let allowedThemeIds = ['modern', 'classic', 'magazine'];
+    if (typeof this.database.query === 'function') {
+      const planResult = await this.database.query<{ allowedThemeIds: string[] }>({
+        text: `SELECT p."allowedThemeIds"
+          FROM "TenantSubscription" s
+          JOIN "Plan" p ON p.id = s."planId"
+          WHERE s."tenantId" = $1
+            AND s.status IN ('ACTIVE', 'TRIAL')
+          ORDER BY s."createdAt" DESC
+          LIMIT 1`,
+        values: [tenantId],
+      });
+      allowedThemeIds =
+        planResult.rows[0]?.allowedThemeIds ?? allowedThemeIds;
+    }
+    if (!allowedThemeIds.includes(dto.themeId)) {
+      throw new BadRequestException(
+        `Theme "${dto.themeId}" is not available for the tenant's current plan.`,
+      );
+    }
+
     const enabledContentWidgets = dto.widgets.filter(
       (widget) => widget.enabled && widget.type !== 'newsroom-note',
     );

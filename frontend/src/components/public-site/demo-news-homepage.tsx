@@ -20,6 +20,7 @@ import {
 } from "@/lib/tenant-news-stories";
 import { getPublicSiteCopy } from "@/lib/public-site-copy";
 import { getWidgetRegistryEntry } from "@/components/page-builder/widget-registry";
+import { NEWS_THEME_TEMPLATES } from "@/lib/homepage-layout";
 
 function groupStoriesByCategory(stories: TenantNewsStory[]) {
   const groups = new Map<
@@ -93,6 +94,9 @@ export function DemoNewsHomepage({
   const headlines = newsStories
     .filter((_, index) => index !== activeStory)
     .slice(0, 5);
+  const themeTemplate = NEWS_THEME_TEMPLATES.find(
+    (item) => item.id === homepageLayout.themeId,
+  );
   const canvas = usePublishedCanvas
     ? homepageLayout.publishedCanvas
     : homepageLayout.canvas;
@@ -124,7 +128,7 @@ export function DemoNewsHomepage({
 
   return (
     <main
-      className={`demo-news-homepage portal-theme portal-theme--${homepageLayout.themeId}`}
+      className={`demo-news-homepage portal-theme portal-theme--${homepageLayout.themeId} news-template--${themeTemplate?.categoryTemplate ?? "grid"} news-header--${themeTemplate?.header ?? "compact"} news-footer--${themeTemplate?.footer ?? "standard"}`}
       id="top"
     >
       <NewsPortalHeader

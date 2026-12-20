@@ -1,4 +1,5 @@
 import {
+  IsIn,
   ArrayUnique,
   IsArray,
   IsEnum,
@@ -10,6 +11,8 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+
+const AVAILABLE_THEME_IDS = ['modern', 'classic', 'magazine'] as const;
 
 export class CreatePlanDto {
   @IsString()
@@ -63,6 +66,12 @@ export class CreatePlanDto {
   @IsOptional()
   @IsEnum(['ACTIVE', 'INACTIVE'])
   status?: 'ACTIVE' | 'INACTIVE';
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(AVAILABLE_THEME_IDS, { each: true })
+  allowedThemeIds?: string[];
 }
 
 export class UpdatePlanDto {
@@ -111,6 +120,12 @@ export class UpdatePlanDto {
   @ArrayUnique()
   @IsString({ each: true })
   features?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(AVAILABLE_THEME_IDS, { each: true })
+  allowedThemeIds?: string[];
 }
 
 export class UpdatePlanStatusDto {

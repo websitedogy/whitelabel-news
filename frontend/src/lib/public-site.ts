@@ -43,6 +43,13 @@ export interface PublicTenantInfo {
 export interface PublicSiteResponse {
   tenant: PublicTenantInfo;
   homepageLayout: HomepageLayoutConfig;
+  websiteConfig?: {
+    seo: Record<string, unknown>;
+    menus: Record<string, unknown>[];
+    pages: Record<string, unknown>[];
+    ads: Record<string, unknown>[];
+    addons: Record<string, unknown>[];
+  };
   articles: PublicArticleItem[];
 }
 

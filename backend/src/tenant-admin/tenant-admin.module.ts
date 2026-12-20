@@ -4,11 +4,12 @@ import { EditorModule } from '../editor/editor.module.js';
 import { TenantAdminController } from './tenant-admin.controller.js';
 import { HomepageLayoutService } from './homepage-layout.service.js';
 import { TenantAdminService } from './tenant-admin.service.js';
+import { WebsiteConfigService } from './website-config.service.js';
 
 @Module({
   imports: [DomainManagementModule, EditorModule],
   controllers: [TenantAdminController],
-  providers: [TenantAdminService, HomepageLayoutService],
+  providers: [TenantAdminService, HomepageLayoutService, WebsiteConfigService],
   exports: [TenantAdminService],
 })
 export class TenantAdminModule {}

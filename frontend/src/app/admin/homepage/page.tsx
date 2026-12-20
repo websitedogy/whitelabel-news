@@ -27,6 +27,7 @@ import type { PublicNavigationItem } from "@/components/public-site/public-site-
 import {
   HOMEPAGE_LOCALES,
   HOMEPAGE_THEMES,
+  NEWS_THEME_TEMPLATES,
   HOMEPAGE_WIDGETS,
   PAGE_BUILDER_WIDGET_TYPES,
   type HomepageLocale,
@@ -1228,7 +1229,16 @@ export default function TenantHomepageLayoutPage() {
             </CardHeader>
             <CardContent className="grid gap-3 md:grid-cols-3">
               {HOMEPAGE_THEMES.map((theme) => {
+                if (
+                  layout.availableThemeIds &&
+                  !layout.availableThemeIds.includes(theme.id)
+                ) {
+                  return null;
+                }
                 const selected = layout.themeId === theme.id;
+                const template = NEWS_THEME_TEMPLATES.find(
+                  (item) => item.id === theme.id,
+                );
                 return (
                   <button
                     key={theme.id}
@@ -1261,6 +1271,14 @@ export default function TenantHomepageLayoutPage() {
                     <span className="block text-sm leading-5 text-muted-foreground">
                       {theme.description}
                     </span>
+                    {template ? (
+                      <span className="mt-3 grid grid-cols-2 gap-2 text-xs text-muted-foreground">
+                        <span>Header: {template.header}</span>
+                        <span>Footer: {template.footer}</span>
+                        <span>Article: {template.articleTemplate}</span>
+                        <span>Category: {template.categoryTemplate}</span>
+                      </span>
+                    ) : null}
                   </button>
                 );
               })}

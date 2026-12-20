@@ -14,6 +14,10 @@ import {
   LayoutDashboard,
   Loader2,
   LayoutTemplate,
+  Megaphone,
+  Puzzle,
+  Menu as MenuIcon,
+  FileStack,
   Settings,
   ShieldCheck,
   UserPlus,
@@ -64,6 +68,26 @@ const TENANT_ADMIN_NAV = [
     label: "Homepage Layout",
     href: "/admin/homepage",
     icon: <LayoutTemplate className="size-4" />,
+  },
+  {
+    label: "Menus",
+    href: "/admin/menus",
+    icon: <MenuIcon className="size-4" />,
+  },
+  {
+    label: "Pages",
+    href: "/admin/pages",
+    icon: <FileStack className="size-4" />,
+  },
+  {
+    label: "Ads",
+    href: "/admin/ads",
+    icon: <Megaphone className="size-4" />,
+  },
+  {
+    label: "Extensions",
+    href: "/admin/extensions",
+    icon: <Puzzle className="size-4" />,
   },
   {
     label: "Categories",

@@ -19,6 +19,7 @@ import {
   getPublicSiteCopy,
 } from "@/lib/public-site-copy";
 import { buildTenantNewsStories } from "@/lib/tenant-news-stories";
+import { NEWS_THEME_TEMPLATES } from "@/lib/homepage-layout";
 
 export async function generateMetadata({
   params,
@@ -79,6 +80,9 @@ export default async function PublicArticlePage({
   const { tenant, article } = data;
   const category = article.categories?.[0];
   const tenantHeadlines = buildTenantNewsStories(site.articles, tenant.locale);
+  const themeTemplate = NEWS_THEME_TEMPLATES.find(
+    (item) => item.id === tenant.themeId,
+  );
   const topHeadlines = tenantHeadlines.slice(0, 5);
   const copy = getPublicSiteCopy(tenant.locale);
   const displayDate = article.publishedAt ?? article.createdAt;
@@ -97,7 +101,7 @@ export default async function PublicArticlePage({
   return (
     <main
       id="top"
-      className={`portal-theme portal-theme--${tenant.themeId} min-h-screen bg-white text-slate-950 dark:bg-slate-950 dark:text-slate-50`}
+      className={`portal-theme portal-theme--${tenant.themeId} news-template--${themeTemplate?.articleTemplate ?? "classic"} min-h-screen bg-white text-slate-950 dark:bg-slate-950 dark:text-slate-50`}
     >
       <NewsPortalHeader
         tenant={tenant}

@@ -10,6 +10,7 @@ import {
 } from '../homepage-layout/homepage-layout.config.js';
 import { sanitizeTenantCss } from '../tenant-admin/tenant-css-sanitizer.js';
 import { sanitizeWidgetSettings } from '../tenant-admin/widget-settings-sanitizer.js';
+import type { TenantWebsiteConfig } from '../tenant-admin/website-config.service.js';
 
 @Injectable()
 export class PublicSiteService {
@@ -93,6 +94,19 @@ export class PublicSiteService {
     return this.database.withTenantTransaction(tenantId, async (tx) => {
       const tenant = await this.requireActiveTenant(tx, tenantId);
       const homepageLayout = await this.getHomepageLayout(tx, tenantId);
+      const websiteResult = await tx.query<TenantWebsiteConfig>({
+        text: `SELECT seo, menus, pages, ads, addons, "updatedAt"
+          FROM "TenantWebsiteConfig" WHERE "tenantId" = $1`,
+        values: [tenantId],
+      });
+      const websiteConfig = websiteResult.rows[0] ?? {
+        seo: {},
+        menus: [],
+        pages: [],
+        ads: [],
+        addons: [],
+        updatedAt: null,
+      };
 
       const articles = await tx.query({
         text: `SELECT a.id, a.slug, a.title, a.summary, a.subtitle, a.content,
@@ -130,6 +144,7 @@ export class PublicSiteService {
           locale: homepageLayout.locale,
         },
         homepageLayout,
+        websiteConfig,
         articles: articles.rows,
       };
     });

@@ -24,6 +24,7 @@ describe('HomepageLayoutService', () => {
     await expect(service.getLayout('tenant-a')).resolves.toEqual({
       ...DEFAULT_HOMEPAGE_LAYOUT,
       widgets: DEFAULT_HOMEPAGE_LAYOUT.widgets.map((widget) => ({ ...widget })),
+      availableThemeIds: ['modern'],
       updatedAt: null,
     });
     expect(database.withTenantTransaction).toHaveBeenCalledWith(

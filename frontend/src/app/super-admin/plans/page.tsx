@@ -29,6 +29,7 @@ interface PlanRow {
   maxArticles: number | null;
   mediaUploadLimitMb: number;
   features: string[];
+  allowedThemeIds?: string[];
   status: "ACTIVE" | "INACTIVE";
   _count: { subscriptions: number };
 }
@@ -60,6 +61,7 @@ export default function SuperAdminPlansPage() {
   const [featuresText, setFeaturesText] = useState(
     "Custom domain, Editorial review, Priority support",
   );
+  const [allowedThemeIds, setAllowedThemeIds] = useState<string[]>(["modern"]);
 
   const [editingPlan, setEditingPlan] = useState<PlanRow | null>(null);
   const [subscribersModal, setSubscribersModal] = useState<{
@@ -110,6 +112,7 @@ export default function SuperAdminPlansPage() {
             maxArticles: maxArticles.trim() ? Number(maxArticles) : null,
             mediaUploadLimitMb: Number(mediaUploadLimitMb),
             features,
+            allowedThemeIds,
           }),
         });
         setSuccess(`Plan "${name.trim()}" updated.`);
@@ -129,6 +132,7 @@ export default function SuperAdminPlansPage() {
             maxArticles: maxArticles.trim() ? Number(maxArticles) : null,
             mediaUploadLimitMb: Number(mediaUploadLimitMb),
             features,
+            allowedThemeIds,
           }),
         });
         setSuccess(`Plan "${name.trim()}" created.`);
@@ -136,6 +140,7 @@ export default function SuperAdminPlansPage() {
       setName("");
       setSlug("");
       setDescription("");
+      setAllowedThemeIds(["modern"]);
       await loadPlans();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save plan.");
@@ -156,6 +161,7 @@ export default function SuperAdminPlansPage() {
     setMaxArticles(p.maxArticles ? String(p.maxArticles) : "");
     setMediaUploadLimitMb(String(p.mediaUploadLimitMb));
     setFeaturesText(p.features.join(", "));
+    setAllowedThemeIds(p.allowedThemeIds ?? ["modern"]);
   }
 
   async function handleToggleStatus(p: PlanRow) {
@@ -324,6 +330,34 @@ export default function SuperAdminPlansPage() {
                 onChange={(e) => setFeaturesText(e.target.value)}
               />
             </div>
+            <fieldset className="space-y-2 sm:col-span-3">
+              <Label>Allowed themes</Label>
+              <div className="grid gap-2 md:grid-cols-3">
+                {[
+                  ["modern", "Modern Newsroom"],
+                  ["classic", "Classic Press"],
+                  ["magazine", "Magazine"],
+                ].map(([id, name]) => (
+                  <label
+                    key={id}
+                    className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={allowedThemeIds.includes(id)}
+                      onChange={(event) =>
+                        setAllowedThemeIds((current) =>
+                          event.target.checked
+                            ? [...current, id]
+                            : current.filter((themeId) => themeId !== id),
+                        )
+                      }
+                    />
+                    {name}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <div className="flex items-end gap-2 sm:col-span-3">
               <Button
                 type="submit"
@@ -397,6 +431,16 @@ export default function SuperAdminPlansPage() {
                   <p>Storage Quota: {p.maxStorageMb} MB</p>
                   <p>Max Articles: {p.maxArticles ?? "Unlimited"}</p>
                   <p>Subscribers: {p._count.subscriptions}</p>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {(p.allowedThemeIds ?? ["modern"]).map((themeId) => (
+                    <Badge
+                      key={themeId}
+                      className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      {themeId}
+                    </Badge>
+                  ))}
                 </div>
                 <div className="flex flex-wrap gap-1.5 pt-2">
                   <Button

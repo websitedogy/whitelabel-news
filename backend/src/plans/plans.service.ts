@@ -20,6 +20,7 @@ const DEFAULT_SAAS_PLANS = [
     maxStorageMb: 1024,
     maxArticles: 100,
     mediaUploadLimitMb: 5,
+    allowedThemeIds: ['modern'],
     features: ['Custom domain website', 'Up to 2 editors', '1 GB R2 storage'],
     isDefault: true,
   },
@@ -33,6 +34,7 @@ const DEFAULT_SAAS_PLANS = [
     maxStorageMb: 10240,
     maxArticles: 2500,
     mediaUploadLimitMb: 15,
+    allowedThemeIds: ['modern', 'classic'],
     features: [
       'Custom domain + DNS TXT verification',
       'Up to 10 editors',
@@ -50,6 +52,7 @@ const DEFAULT_SAAS_PLANS = [
     maxStorageMb: 51200,
     maxArticles: 25000,
     mediaUploadLimitMb: 50,
+    allowedThemeIds: ['modern', 'classic', 'magazine'],
     features: [
       'Custom domain + priority SSL readiness',
       'Up to 35 editors',
@@ -68,6 +71,7 @@ const DEFAULT_SAAS_PLANS = [
     maxStorageMb: 256000,
     maxArticles: null,
     mediaUploadLimitMb: 100,
+    allowedThemeIds: ['modern', 'classic', 'magazine'],
     features: [
       'Unlimited articles',
       'Up to 250 editors',
@@ -112,8 +116,8 @@ export class PlanManagementService implements OnModuleInit {
         await this.database.query({
           text: `INSERT INTO "Plan" (id, name, slug, description, "monthlyPrice",
             "annualPrice", "maxEditors", "maxStorageMb", "maxArticles",
-            "mediaUploadLimitMb", features, status, "isDefault")
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'ACTIVE', $12)
+            "mediaUploadLimitMb", features, "allowedThemeIds", status, "isDefault")
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $13, 'ACTIVE', $12)
             ON CONFLICT (slug) DO NOTHING`,
           values: [
             randomUUID(),
@@ -128,6 +132,7 @@ export class PlanManagementService implements OnModuleInit {
             plan.mediaUploadLimitMb,
             [...plan.features],
             plan.isDefault,
+            plan.allowedThemeIds,
           ],
         });
       }
@@ -160,8 +165,8 @@ export class PlanManagementService implements OnModuleInit {
       const createdResult = await tx.query({
         text: `INSERT INTO "Plan" (id, name, slug, description, "monthlyPrice",
           "annualPrice", "maxEditors", "maxStorageMb", "maxArticles",
-          "mediaUploadLimitMb", features, status)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+          "mediaUploadLimitMb", features, "allowedThemeIds", status)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
           RETURNING *`,
         values: [
           randomUUID(),
@@ -176,6 +181,7 @@ export class PlanManagementService implements OnModuleInit {
           dto.mediaUploadLimitMb,
           dto.features ?? [],
           dto.status ?? 'ACTIVE',
+          dto.allowedThemeIds ?? ['modern'],
         ],
       });
       const created = createdResult.rows[0];
@@ -206,6 +212,7 @@ export class PlanManagementService implements OnModuleInit {
         text: `UPDATE "Plan" SET name = $2, description = $3, "monthlyPrice" = $4,
           "annualPrice" = $5, "maxEditors" = $6, "maxStorageMb" = $7,
           "maxArticles" = $8, "mediaUploadLimitMb" = $9, features = $10,
+          "allowedThemeIds" = $11,
           "updatedAt" = NOW()
           WHERE id = $1 RETURNING *`,
         values: [
@@ -221,6 +228,7 @@ export class PlanManagementService implements OnModuleInit {
           dto.maxArticles !== undefined ? dto.maxArticles : existing.maxArticles,
           dto.mediaUploadLimitMb ?? existing.mediaUploadLimitMb,
           dto.features ?? existing.features,
+          dto.allowedThemeIds ?? existing.allowedThemeIds ?? ['modern'],
         ],
       });
       const updated = updatedResult.rows[0];

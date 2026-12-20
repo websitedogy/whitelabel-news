@@ -43,6 +43,8 @@ import {
 import { UpdateHomepageLayoutDto } from './homepage-layout.dto.js';
 import { HomepageLayoutService } from './homepage-layout.service.js';
 import { TenantAdminService } from './tenant-admin.service.js';
+import { UpdateWebsiteConfigDto } from './website-config.dto.js';
+import { WebsiteConfigService } from './website-config.service.js';
 
 @RequireRoles('OWNER', 'ADMIN')
 @Controller({ path: 'admin', version: '1' })
@@ -52,6 +54,7 @@ export class TenantAdminController {
     private readonly domainsService: DomainManagementService,
     private readonly editorService: EditorService,
     private readonly homepageLayoutService: HomepageLayoutService,
+    private readonly websiteConfigService: WebsiteConfigService,
     private readonly r2Service: R2Service,
   ) {}
 
@@ -334,6 +337,28 @@ export class TenantAdminController {
       throw new ForbiddenException('Authorized tenant context required.');
     }
     return this.homepageLayoutService.updateLayout(tenant.id, auth.userId, dto);
+  }
+
+  @Get('website-config')
+  getWebsiteConfig(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.websiteConfigService.getConfig(tenant.id);
+  }
+
+  @Put('website-config')
+  updateWebsiteConfig(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Body() dto: UpdateWebsiteConfigDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.websiteConfigService.updateConfig(tenant.id, auth.userId, dto);
   }
 
   @Put('homepage-layout/draft')
