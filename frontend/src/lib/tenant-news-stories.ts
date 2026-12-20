@@ -12,6 +12,10 @@ export interface TenantNewsStory {
   image: string | null;
   date: string;
   href: string;
+  authorName?: string | null;
+  postType?: string;
+  tags?: string[];
+  categorySlug?: string;
 }
 
 export function buildTenantNewsStories(
@@ -32,6 +36,10 @@ export function buildTenantNewsStories(
       image: article.imageUrl,
       date: formatPortalDate(article.publishedAt ?? article.createdAt, "en-US"),
       href: `/articles/${encodeURIComponent(article.slug)}`,
+      authorName: article.authorName,
+      postType: article.postType,
+      tags: article.tags,
+      categorySlug: category?.parentSlug ?? category?.slug,
     };
   });
 }

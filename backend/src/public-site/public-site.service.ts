@@ -119,7 +119,8 @@ export class PublicSiteService {
           LEFT JOIN LATERAL (
             SELECT json_agg(json_build_object(
                 'id', c.id, 'name', c.name, 'slug', c.slug,
-                'parentId', c."parentId", 'parentName', parent.name
+                'parentId', c."parentId", 'parentName', parent.name,
+                'parentSlug', parent.slug
               ) ORDER BY COALESCE(parent.name, c.name), c."parentId" NULLS FIRST,
                 c.name) AS categories
             FROM "ArticleCategoryAssignment" assignment
@@ -166,7 +167,8 @@ export class PublicSiteService {
           LEFT JOIN LATERAL (
             SELECT json_agg(json_build_object(
                 'id', c.id, 'name', c.name, 'slug', c.slug,
-                'parentId', c."parentId", 'parentName', parent.name
+                'parentId', c."parentId", 'parentName', parent.name,
+                'parentSlug', parent.slug
               ) ORDER BY COALESCE(parent.name, c.name), c."parentId" NULLS FIRST,
                 c.name) AS categories
             FROM "ArticleCategoryAssignment" assignment

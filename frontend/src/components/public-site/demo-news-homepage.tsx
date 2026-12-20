@@ -25,11 +25,12 @@ import { NEWS_THEME_TEMPLATES } from "@/lib/homepage-layout";
 function groupStoriesByCategory(stories: TenantNewsStory[]) {
   const groups = new Map<
     string,
-    { category: string; stories: TenantNewsStory[] }
+    { category: string; slug?: string; stories: TenantNewsStory[] }
   >();
   for (const story of stories) {
     const group = groups.get(story.categoryId) ?? {
       category: story.category,
+      slug: story.categorySlug,
       stories: [],
     };
     group.stories.push(story);

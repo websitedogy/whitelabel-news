@@ -7,8 +7,8 @@ import { getWidgetRegistryEntry } from "./widget-registry";
 export function PublicPageCanvas({
   canvas,
   newsStories,
-  breakingStories = [],
-  featuredStory,
+  breakingStories,
+  featuredStory = newsStories[0],
   categoryGroups = [],
   className = "",
 }: {
@@ -21,6 +21,27 @@ export function PublicPageCanvas({
   >;
   className?: string;
 }) {
+  const resolvedCategoryGroups =
+    categoryGroups.length > 0
+      ? categoryGroups
+      : Array.from(
+          newsStories.reduce((groups, story) => {
+            const group = groups.get(story.categoryId) ?? {
+              category: story.category,
+              slug: story.categorySlug,
+              stories: [],
+            };
+            group.stories.push(story);
+            groups.set(story.categoryId, group);
+            return groups;
+          }, new Map<string, {
+            category: string;
+            slug?: string;
+            stories: TenantNewsStory[];
+          }>()),
+        );
+  const resolvedBreakingStories =
+    breakingStories ?? newsStories.slice(0, 3).map((story) => story.title);
   return (
     <div className={`tenant-canvas ${className}`}>
       {canvas.customCss ? <style>{canvas.customCss}</style> : null}
@@ -46,9 +67,9 @@ export function PublicPageCanvas({
                   <div key={widget.id}>
                     {entry.PublicRenderer(widget, {
                       newsStories,
-                      breakingStories,
+                      breakingStories: resolvedBreakingStories,
                       featuredStory,
-                      categoryGroups,
+                      categoryGroups: resolvedCategoryGroups,
                     })}
                   </div>
                 );

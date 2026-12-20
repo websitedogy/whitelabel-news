@@ -37,15 +37,19 @@ interface BuilderArticle {
   summary: string | null;
   subtitle: string | null;
   imageUrl: string | null;
+  tags?: string[];
   postType: string;
   status: string;
   publishedAt: string | null;
   createdAt: string;
+  author?: { name?: string | null } | null;
   categories: Array<{
     id: string;
     name: string;
+    slug: string;
     parentId: string | null;
     parentName: string | null;
+    parentSlug?: string | null;
   }>;
 }
 
@@ -65,6 +69,17 @@ interface RevisionRow {
   publishedCanvas: PageBuilderCanvasConfig;
   publishedAt: string;
 }
+
+const WIDGET_CATEGORIES = [
+  "News",
+  "Editorial",
+  "Categories",
+  "Media",
+  "Branding",
+  "Advertising",
+  "Navigation",
+  "Content",
+] as const;
 
 function createId(prefix: string) {
   return `${prefix}-${typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -153,6 +168,10 @@ export default function ProfessionalPageBuilder() {
                   image: article.imageUrl,
                   date: article.publishedAt ?? article.createdAt,
                   href: `/articles/${encodeURIComponent(article.slug)}`,
+                  authorName: article.author?.name ?? null,
+                  postType: article.postType,
+                  tags: article.tags ?? [],
+                  categorySlug: category?.parentSlug ?? category?.slug,
                 };
               }),
           );
@@ -460,12 +479,16 @@ export default function ProfessionalPageBuilder() {
     previewStories.reduce((groups, story) => {
       const group = groups.get(story.categoryId) ?? {
         category: story.category,
+        slug: story.categorySlug,
         stories: [],
       };
       group.stories.push(story);
       groups.set(story.categoryId, group);
       return groups;
-    }, new Map<string, { category: string; stories: TenantNewsStory[] }>()),
+    }, new Map<
+      string,
+      { category: string; slug?: string; stories: TenantNewsStory[] }
+    >()),
   ) as PublicWidgetContext["categoryGroups"];
   const previewContext: PublicWidgetContext = {
     newsStories: previewStories,
@@ -521,6 +544,9 @@ export default function ProfessionalPageBuilder() {
       <div className="grid h-[calc(100%-3.5rem)] grid-cols-[260px_minmax(0,1fr)_280px]">
         <aside className="overflow-y-auto border-r bg-white p-3 dark:bg-slate-900">
           <div className="mb-3 flex items-center gap-2 text-sm font-semibold"><PanelLeft className="size-4" />Sections & Widgets</div>
+          <p className="mt-3 text-xs font-semibold uppercase text-muted-foreground">
+            Layout
+          </p>
           <div className="grid grid-cols-2 gap-2">
             <Button type="button" variant="outline" onClick={() => addRow(1)}>1 Column</Button>
             <Button type="button" variant="outline" onClick={() => addRow(2)}>2 Columns</Button>
@@ -528,60 +554,75 @@ export default function ProfessionalPageBuilder() {
             <Button type="button" variant="outline" onClick={() => addRow(4)}>4 Columns</Button>
           </div>
           <div className="mt-4 space-y-2">
-            {PAGE_BUILDER_WIDGET_TYPES.map((type) => (
-              <button
-                key={type}
-                type="button"
-                draggable
-                onDragStart={(event) => {
-                  event.dataTransfer.effectAllowed = "copy";
-                  event.dataTransfer.setData(
-                    "application/x-page-widget-type",
-                    type,
-                  );
-                }}
-                onClick={() => {
-                  const row =
-                    canvas.rows.find((item) => item.id === selectedRowId) ??
-                    canvas.rows[0];
-                  if (!row) {
-                    const entry = getWidgetRegistryEntry(type);
-                    commit({
-                      ...canvas,
-                      rows: [
-                        ...canvas.rows,
-                        {
-                          id: createId("row"),
-                          gap: 16,
-                          background: null,
-                          columns: [
-                            {
-                              id: createId("column"),
-                              width: 100,
-                              widgets: [
-                                {
-                                  id: createId("widget"),
-                                  type,
-                                  version: entry?.version ?? 1,
-                                  settings: { ...(entry?.defaultSettings ?? {}) },
-                                },
-                              ],
-                            },
-                          ],
-                        },
-                      ],
-                    });
-                    return;
-                  }
-                  const column = row.columns[0];
-                  addWidget(row.id, column.id, type);
-                }}
-                className="flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-800"
-              >
-                <Plus className="size-3.5" />
-                {WIDGET_REGISTRY[type].displayName}
-              </button>
-            ))}
+            {WIDGET_CATEGORIES.map((category) => {
+              const widgets = PAGE_BUILDER_WIDGET_TYPES.filter(
+                (type) => WIDGET_REGISTRY[type].category === category,
+              );
+              return widgets.length ? (
+                <section key={category} className="grid gap-2">
+                  <p className="pt-2 text-xs font-semibold uppercase text-muted-foreground">
+                    {category}
+                  </p>
+                  {widgets.map((type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      draggable
+                      onDragStart={(event) => {
+                        event.dataTransfer.effectAllowed = "copy";
+                        event.dataTransfer.setData(
+                          "application/x-page-widget-type",
+                          type,
+                        );
+                      }}
+                      onClick={() => {
+                        const row =
+                          canvas.rows.find(
+                            (item) => item.id === selectedRowId,
+                          ) ?? canvas.rows[0];
+                        if (!row) {
+                          const entry = getWidgetRegistryEntry(type);
+                          commit({
+                            ...canvas,
+                            rows: [
+                              ...canvas.rows,
+                              {
+                                id: createId("row"),
+                                gap: 16,
+                                background: null,
+                                columns: [
+                                  {
+                                    id: createId("column"),
+                                    width: 100,
+                                    widgets: [
+                                      {
+                                        id: createId("widget"),
+                                        type,
+                                        version: entry?.version ?? 1,
+                                        settings: {
+                                          ...(entry?.defaultSettings ?? {}),
+                                        },
+                                      },
+                                    ],
+                                  },
+                                ],
+                              },
+                            ],
+                          });
+                          return;
+                        }
+                        const column = row.columns[0];
+                        addWidget(row.id, column.id, type);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <Plus className="size-3.5" />
+                      {WIDGET_REGISTRY[type].displayName}
+                    </button>
+                  ))}
+                </section>
+              ) : null;
+            })}
           </div>
           <div className="mt-5 border-t pt-3">
             <p className="mb-2 text-xs font-semibold uppercase text-muted-foreground">Revisions</p>

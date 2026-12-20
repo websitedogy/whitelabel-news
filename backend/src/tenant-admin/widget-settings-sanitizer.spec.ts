@@ -68,4 +68,53 @@ describe('sanitizeWidgetSettings', () => {
     expect(sanitizeWidgetSettings(trending).settings.count).toBe(20);
     expect(sanitizeWidgetSettings(latest).settings.count).toBe(1);
   });
+
+  it('preserves the latest-news display controls after validation', () => {
+    const widget: PageBuilderWidgetConfig = {
+      id: 'latest-options',
+      type: 'latest-stories',
+      settings: {
+        count: 6,
+        displayStyle: 'list',
+        showImage: false,
+        showAuthor: true,
+        showDate: false,
+        showReadMore: true,
+      },
+    };
+
+    expect(sanitizeWidgetSettings(widget).settings).toMatchObject({
+      count: 6,
+      displayStyle: 'list',
+      showImage: false,
+      showAuthor: true,
+      showDate: false,
+      showReadMore: true,
+    });
+  });
+
+  it('validates media URLs and internal menu links', () => {
+    const gallery: PageBuilderWidgetConfig = {
+      id: 'gallery',
+      type: 'image-gallery',
+      settings: {
+        items: [
+          {
+            imageUrl: 'javascript:alert(1)',
+            altText: 'unsafe',
+          },
+        ],
+      },
+    };
+    expect(() => sanitizeWidgetSettings(gallery)).toThrow(BadRequestException);
+
+    const menu: PageBuilderWidgetConfig = {
+      id: 'menu',
+      type: 'menu',
+      settings: { menuItems: [{ label: 'Home', href: '/news' }] },
+    };
+    expect(sanitizeWidgetSettings(menu).settings.menuItems).toEqual([
+      { label: 'Home', href: '/news' },
+    ]);
+  });
 });

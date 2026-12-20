@@ -9,6 +9,7 @@ describe('PAGE_BUILDER_WIDGET_REGISTRY', () => {
       const entry = PAGE_BUILDER_WIDGET_REGISTRY[type];
       expect(entry.identifier).toBe(type);
       expect(entry.displayName.length).toBeGreaterThan(0);
+      expect(entry.category.length).toBeGreaterThan(0);
       expect(entry.version).toBeGreaterThan(0);
       expect(entry.compatibleVersions).toContain(entry.version);
       expect(entry.configurationSchema).toBeDefined();

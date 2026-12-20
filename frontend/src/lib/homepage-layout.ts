@@ -136,6 +136,19 @@ export const PAGE_BUILDER_WIDGET_TYPES = [
   "image-banner",
   "social-links",
   "html-content",
+  "opinion",
+  "editor-picks",
+  "exclusive-news",
+  "category-grid",
+  "image-gallery",
+  "video-gallery",
+  "logo",
+  "newsletter",
+  "banner-ad",
+  "in-feed-ad",
+  "menu",
+  "breadcrumbs",
+  "text-block",
 ] as const;
 
 export type PageBuilderWidgetType =
@@ -164,7 +177,18 @@ export interface PageBuilderWidgetSettings {
   sort?: "newest" | "popular";
   categoryId?: string;
   imageRatio?: "16:9" | "4:3" | "1:1";
-  displayStyle?: "grid" | "cards";
+  displayStyle?: "grid" | "cards" | "list";
+  showImage?: boolean;
+  showAuthor?: boolean;
+  showDate?: boolean;
+  showReadMore?: boolean;
+  description?: string;
+  buttonText?: string;
+  actionUrl?: string;
+  items?: Array<Record<string, string>>;
+  menuItems?: Array<{ label: string; href: string }>;
+  breadcrumbs?: Array<{ label: string; href: string }>;
+  tags?: string[];
   socialLinks?: SocialLinkSetting[];
   [key: string]: unknown;
 }

@@ -26,6 +26,7 @@ export interface PublicArticleItem {
     slug: string;
     parentId: string | null;
     parentName: string | null;
+    parentSlug?: string | null;
   }>;
   publishedAt: string | null;
   createdAt: string;
