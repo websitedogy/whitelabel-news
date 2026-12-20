@@ -6,6 +6,7 @@ import {
   type HomepageLayoutConfig,
   type HomepageLocale,
   type HomepageWidgetConfig,
+  type PageBuilderCanvasConfig,
 } from '../homepage-layout/homepage-layout.config.js';
 
 @Injectable()
@@ -44,14 +45,25 @@ export class PublicSiteService {
       locale: HomepageLocale;
       widgets: HomepageWidgetConfig[];
       breakingStories: string[];
+      canvasLayout: PageBuilderCanvasConfig;
+      publishedCanvasLayout: PageBuilderCanvasConfig;
     }>({
-      text: `SELECT "themeId", locale, widgets, "breakingStories"
+      text: `SELECT "themeId", locale, widgets, "breakingStories",
+          "canvasLayout", "publishedCanvasLayout"
         FROM "TenantHomepageConfig" WHERE "tenantId" = $1`,
       values: [tenantId],
     });
     const stored = result.rows[0];
     return stored
-      ? stored
+      ? {
+          themeId: stored.themeId,
+          locale: stored.locale,
+          widgets: stored.widgets,
+          breakingStories: stored.breakingStories ?? [],
+          canvas: stored.canvasLayout ?? { rows: [], customCss: '' },
+          publishedCanvas:
+            stored.publishedCanvasLayout ?? { rows: [], customCss: '' },
+        }
       : {
           ...DEFAULT_HOMEPAGE_LAYOUT,
           widgets: DEFAULT_HOMEPAGE_LAYOUT.widgets.map((widget) => ({

@@ -37,6 +37,8 @@ describe('HomepageLayoutService', () => {
       themeId: 'classic',
       locale: 'te-IN',
       breakingStories: ['Live: City council meeting begins'],
+      canvasLayout: { rows: [], customCss: '' },
+      publishedCanvasLayout: { rows: [], customCss: '' },
       widgets: [
         { type: 'headline-ticker', enabled: true },
         { type: 'latest-stories', enabled: true },
@@ -69,7 +71,15 @@ describe('HomepageLayoutService', () => {
 
     await expect(
       service.updateLayout('tenant-a', 'admin-a', dto),
-    ).resolves.toEqual(saved);
+    ).resolves.toEqual({
+      themeId: saved.themeId,
+      locale: saved.locale,
+      breakingStories: saved.breakingStories,
+      canvas: saved.canvasLayout,
+      publishedCanvas: saved.publishedCanvasLayout,
+      widgets: saved.widgets,
+      updatedAt: saved.updatedAt,
+    });
     expect(tx.query).toHaveBeenCalledWith(
       expect.objectContaining({
         values: [
@@ -78,6 +88,8 @@ describe('HomepageLayoutService', () => {
           'te-IN',
           JSON.stringify(saved.widgets),
           JSON.stringify(saved.breakingStories),
+          JSON.stringify(saved.canvasLayout),
+          JSON.stringify(saved.publishedCanvasLayout),
           'admin-a',
         ],
       }),

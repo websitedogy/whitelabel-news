@@ -210,6 +210,130 @@
   font-family: "Noto Sans Telugu", "Nirmala UI", "Segoe UI", sans-serif;
 }
 
+.tenant-canvas {
+  display: grid;
+  gap: 16px;
+  padding: 16px 0 32px;
+}
+
+.tenant-canvas-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  min-height: 40px;
+}
+
+.tenant-canvas-column {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+
+.tenant-widget {
+  min-width: 0;
+}
+
+.tenant-widget-ticker {
+  padding: 12px 16px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  font-weight: 700;
+}
+
+.tenant-widget-featured {
+  position: relative;
+  min-height: 280px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #17263b;
+  color: #fff;
+}
+
+.tenant-widget-featured-image {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tenant-widget-featured > span,
+.tenant-widget-featured h2 {
+  position: absolute;
+  z-index: 1;
+  left: 18px;
+  color: #fff;
+}
+
+.tenant-widget-featured > span {
+  top: 18px;
+}
+
+.tenant-widget-featured h2 {
+  right: 18px;
+  bottom: 18px;
+  margin: 0;
+  font-size: 22px;
+}
+
+.tenant-widget-grid > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tenant-widget-grid article {
+  min-width: 0;
+}
+
+.tenant-widget-grid-image {
+  height: 130px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.tenant-widget-grid article a {
+  display: block;
+  margin-top: 6px;
+  color: #20242a;
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.tenant-widget-categories {
+  display: grid;
+  gap: 12px;
+}
+
+.tenant-widget-categories a {
+  display: block;
+  border-bottom: 1px dotted #d1d5db;
+  padding: 8px 0;
+  color: #20242a;
+  text-decoration: none;
+}
+
+.tenant-widget-trending ol {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.tenant-widget-trending li {
+  padding: 8px 0;
+  border-bottom: 1px dashed #d1d5db;
+}
+
+.tenant-widget-banner {
+  position: relative;
+}
+
+.tenant-widget-banner img {
+  width: 100%;
+  max-height: 320px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
 .news-shell {
   width: min(100% - 40px, 1220px);
   margin-inline: auto;
@@ -1748,6 +1872,18 @@
 }
 
 @media (max-width: 620px) {
+  .tenant-canvas-row {
+    flex-direction: column;
+  }
+
+  .tenant-canvas-column {
+    flex-basis: 100% !important;
+  }
+
+  .tenant-widget-grid > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .demo-news-homepage .news-brand-name {
     font-size: 29px;
   }

@@ -7,11 +7,29 @@ import {
   type HomepageLocale,
   type HomepageThemeId,
   type HomepageWidgetConfig,
+  type PageBuilderCanvasConfig,
 } from '../homepage-layout/homepage-layout.config.js';
 import type { UpdateHomepageLayoutDto } from './homepage-layout.dto.js';
 
 export interface StoredHomepageLayout extends HomepageLayoutConfig {
   updatedAt: Date | null;
+}
+
+function sanitizeTenantCss(css: string | undefined): string {
+  if (!css) return '';
+  const normalized = css.toLowerCase();
+  if (
+    normalized.includes('@import') ||
+    normalized.includes('expression(') ||
+    normalized.includes('javascript:') ||
+    normalized.includes('</style') ||
+    normalized.includes('url(')
+  ) {
+    throw new BadRequestException(
+      'Custom CSS cannot import external resources or contain executable expressions.',
+    );
+  }
+  return css.slice(0, 10000);
 }
 
 @Injectable()
@@ -28,15 +46,27 @@ export class HomepageLayoutService {
         locale: HomepageLocale;
         widgets: HomepageWidgetConfig[];
         breakingStories: string[];
+        canvasLayout: PageBuilderCanvasConfig;
+        publishedCanvasLayout: PageBuilderCanvasConfig;
         updatedAt: Date;
       }>({
-        text: `SELECT "themeId", locale, widgets, "breakingStories", "updatedAt"
+        text: `SELECT "themeId", locale, widgets, "breakingStories",
+          "canvasLayout", "publishedCanvasLayout", "updatedAt"
           FROM "TenantHomepageConfig" WHERE "tenantId" = $1`,
         values: [tenantId],
       });
       const stored = result.rows[0];
       return stored
-        ? { ...stored }
+        ? {
+            themeId: stored.themeId,
+            locale: stored.locale,
+            widgets: stored.widgets,
+            breakingStories: stored.breakingStories ?? [],
+            canvas: stored.canvasLayout ?? { rows: [], customCss: '' },
+            publishedCanvas:
+              stored.publishedCanvasLayout ?? { rows: [], customCss: '' },
+            updatedAt: stored.updatedAt,
+          }
         : {
             ...DEFAULT_HOMEPAGE_LAYOUT,
             widgets: DEFAULT_HOMEPAGE_LAYOUT.widgets.map((widget) => ({
@@ -61,31 +91,45 @@ export class HomepageLayoutService {
       );
     }
 
+    const draftCanvas = dto.canvas ?? dto.publishedCanvas ?? { rows: [], customCss: '' };
+    const publishedCanvas =
+      dto.publishedCanvas ?? dto.canvas ?? { rows: [], customCss: '' };
+    draftCanvas.customCss = sanitizeTenantCss(draftCanvas.customCss);
+    publishedCanvas.customCss = sanitizeTenantCss(publishedCanvas.customCss);
+
     return this.database.withTenantTransaction(tenantId, async (tx) => {
       const result = await tx.query<{
         themeId: HomepageThemeId;
         locale: HomepageLocale;
         widgets: HomepageWidgetConfig[];
         breakingStories: string[];
+        canvasLayout: PageBuilderCanvasConfig;
+        publishedCanvasLayout: PageBuilderCanvasConfig;
         updatedAt: Date;
       }>({
         text: `INSERT INTO "TenantHomepageConfig"
-            ("tenantId", "themeId", locale, widgets, "breakingStories", "updatedBy", "updatedAt")
-          VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, NOW())
+            ("tenantId", "themeId", locale, widgets, "breakingStories",
+             "canvasLayout", "publishedCanvasLayout", "updatedBy", "updatedAt")
+          VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, NOW())
           ON CONFLICT ("tenantId") DO UPDATE
             SET "themeId" = EXCLUDED."themeId",
                 locale = EXCLUDED.locale,
                 widgets = EXCLUDED.widgets,
                 "breakingStories" = EXCLUDED."breakingStories",
+                "canvasLayout" = EXCLUDED."canvasLayout",
+                "publishedCanvasLayout" = EXCLUDED."publishedCanvasLayout",
                 "updatedBy" = EXCLUDED."updatedBy",
                 "updatedAt" = NOW()
-          RETURNING "themeId", locale, widgets, "breakingStories", "updatedAt"`,
+          RETURNING "themeId", locale, widgets, "breakingStories",
+            "canvasLayout", "publishedCanvasLayout", "updatedAt"`,
         values: [
           tenantId,
           dto.themeId,
           dto.locale,
           JSON.stringify(dto.widgets),
           JSON.stringify(dto.breakingStories),
+          JSON.stringify(draftCanvas),
+          JSON.stringify(publishedCanvas),
           actorUserId,
         ],
       });
@@ -113,7 +157,15 @@ export class HomepageLayoutService {
       if (!stored) {
         throw new Error('Homepage layout save returned no row.');
       }
-      return stored;
+      return {
+        themeId: stored.themeId,
+        locale: stored.locale,
+        widgets: stored.widgets,
+        breakingStories: stored.breakingStories ?? [],
+        canvas: stored.canvasLayout ?? draftCanvas,
+        publishedCanvas: stored.publishedCanvasLayout ?? publishedCanvas,
+        updatedAt: stored.updatedAt,
+      };
     });
   }
 }

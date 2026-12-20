@@ -9,7 +9,9 @@ import {
   Eye,
   LayoutTemplate,
   LoaderCircle,
+  Plus,
   Save,
+  Trash2,
   Upload,
 } from "lucide-react";
 import { useAuth } from "@/lib/native-auth";
@@ -22,11 +24,17 @@ import {
   HOMEPAGE_LOCALES,
   HOMEPAGE_THEMES,
   HOMEPAGE_WIDGETS,
+  PAGE_BUILDER_WIDGET_TYPES,
   type HomepageLocale,
   type HomepageLayoutConfig,
   type HomepageThemeId,
   type HomepageWidgetConfig,
   type HomepageWidgetType,
+  type PageBuilderCanvasConfig,
+  type PageBuilderColumnConfig,
+  type PageBuilderRowConfig,
+  type PageBuilderWidgetConfig,
+  type PageBuilderWidgetType,
 } from "@/lib/homepage-layout";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,6 +59,8 @@ interface HomepageLayoutBackup {
     locale: HomepageLocale;
     widgets: HomepageWidgetConfig[];
     breakingStories: string[];
+    canvas: PageBuilderCanvasConfig | null;
+    publishedCanvas: PageBuilderCanvasConfig | null;
   };
 }
 
@@ -77,6 +87,85 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function createBuilderId(prefix: string): string {
+  const random =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `${prefix}-${random}`;
+}
+
+function createEmptyCanvas(): PageBuilderCanvasConfig {
+  return {
+    rows: [
+      {
+        id: createBuilderId("row"),
+        columns: [
+          {
+            id: createBuilderId("column"),
+            width: 100,
+            widgets: [],
+          },
+        ],
+        gap: 16,
+        background: null,
+      },
+    ],
+    customCss: "",
+  };
+}
+
+function parsePageBuilderCanvas(value: unknown): PageBuilderCanvasConfig | null {
+  if (!isRecord(value) || !Array.isArray(value.rows)) return null;
+  const rows: PageBuilderRowConfig[] = [];
+  for (const rawRow of value.rows) {
+    if (!isRecord(rawRow) || !Array.isArray(rawRow.columns)) return null;
+    const columns: PageBuilderColumnConfig[] = [];
+    for (const rawColumn of rawRow.columns) {
+      if (!isRecord(rawColumn) || !Array.isArray(rawColumn.widgets)) return null;
+      const widgets: PageBuilderWidgetConfig[] = [];
+      for (const rawWidget of rawColumn.widgets) {
+        if (
+          !isRecord(rawWidget) ||
+          typeof rawWidget.id !== "string" ||
+          typeof rawWidget.type !== "string" ||
+          !PAGE_BUILDER_WIDGET_TYPES.includes(
+            rawWidget.type as PageBuilderWidgetType,
+          ) ||
+          !isRecord(rawWidget.settings)
+        ) {
+          return null;
+        }
+        widgets.push({
+          id: rawWidget.id,
+          type: rawWidget.type as PageBuilderWidgetType,
+          settings: rawWidget.settings,
+        });
+      }
+      columns.push({
+        id: typeof rawColumn.id === "string"
+          ? rawColumn.id
+          : createBuilderId("column"),
+        width: typeof rawColumn.width === "number" ? rawColumn.width : 100,
+        widgets,
+      });
+    }
+    rows.push({
+      id: typeof rawRow.id === "string"
+        ? rawRow.id
+        : createBuilderId("row"),
+      columns,
+      gap: typeof rawRow.gap === "number" ? rawRow.gap : 16,
+      background:
+        typeof rawRow.background === "string" ? rawRow.background : null,
+    });
+  }
+  return {
+    rows,
+    customCss:
+      typeof value.customCss === "string" ? value.customCss.slice(0, 10000) : "",
+  };
+}
 function parseBreakingStoriesText(value: string): string[] {
   return value
     .split(/\r?\n/)
@@ -157,6 +246,11 @@ function parseHomepageLayoutBackup(
     locale: locale.id,
     widgets,
     breakingStories: rawBreakingStories.map((story) => story.trim()),
+    canvas: parsePageBuilderCanvas(rawLayout.canvas) ?? createEmptyCanvas(),
+    publishedCanvas:
+      parsePageBuilderCanvas(rawLayout.publishedCanvas) ??
+      parsePageBuilderCanvas(rawLayout.canvas) ??
+      createEmptyCanvas(),
   };
 }
 
@@ -248,8 +342,17 @@ export default function TenantHomepageLayoutPage() {
           { token },
         );
         if (!cancelled) {
-          setLayout(result);
-          setSavedLayout(result);
+          const normalized = {
+            ...result,
+            canvas:
+              parsePageBuilderCanvas(result.canvas) ?? createEmptyCanvas(),
+            publishedCanvas:
+              parsePageBuilderCanvas(result.publishedCanvas) ??
+              parsePageBuilderCanvas(result.canvas) ??
+              createEmptyCanvas(),
+          };
+          setLayout(normalized);
+          setSavedLayout(normalized);
           setBreakingStoriesText(result.breakingStories.join("\n"));
         }
       } catch (loadError) {
@@ -297,6 +400,238 @@ export default function TenantHomepageLayoutPage() {
     setSuccess(null);
   }
 
+  function updateCanvas(
+    updater: (canvas: PageBuilderCanvasConfig) => PageBuilderCanvasConfig,
+  ) {
+    setLayout((current) =>
+      current
+        ? {
+            ...current,
+            canvas: updater(current.canvas ?? createEmptyCanvas()),
+          }
+        : current,
+    );
+    setSuccess(null);
+  }
+
+  function addCanvasRow(columnCount = 1) {
+    updateCanvas((canvas) => ({
+      ...canvas,
+      rows: [
+        ...canvas.rows,
+        {
+          id: createBuilderId("row"),
+          columns: Array.from({ length: columnCount }, (_, index) => ({
+            id: createBuilderId(`column-${index + 1}`),
+            width: Math.round(100 / columnCount),
+            widgets: [],
+          })),
+          gap: 16,
+          background: null,
+        },
+      ],
+    }));
+  }
+
+  function removeCanvasRow(rowId: string) {
+    updateCanvas((canvas) => ({
+      ...canvas,
+      rows: canvas.rows.filter((row) => row.id !== rowId),
+    }));
+  }
+
+  function moveCanvasRow(rowId: string, offset: -1 | 1) {
+    updateCanvas((canvas) => {
+      const index = canvas.rows.findIndex((row) => row.id === rowId);
+      const target = index + offset;
+      if (index < 0 || target < 0 || target >= canvas.rows.length) {
+        return canvas;
+      }
+      const rows = [...canvas.rows];
+      [rows[index], rows[target]] = [rows[target], rows[index]];
+      return { ...canvas, rows };
+    });
+  }
+
+  function addCanvasWidget(
+    rowId: string,
+    columnId: string,
+    type: PageBuilderWidgetType,
+  ) {
+    updateCanvas((canvas) => ({
+      ...canvas,
+      rows: canvas.rows.map((row) =>
+        row.id === rowId
+          ? {
+              ...row,
+              columns: row.columns.map((column) =>
+                column.id === columnId
+                  ? {
+                      ...column,
+                      widgets: [
+                        ...column.widgets,
+                        {
+                          id: createBuilderId("widget"),
+                          type,
+                          settings: {},
+                        },
+                      ],
+                    }
+                  : column,
+              ),
+            }
+          : row,
+      ),
+    }));
+  }
+
+  function removeCanvasWidget(
+    rowId: string,
+    columnId: string,
+    widgetId: string,
+  ) {
+    updateCanvas((canvas) => ({
+      ...canvas,
+      rows: canvas.rows.map((row) =>
+        row.id === rowId
+          ? {
+              ...row,
+              columns: row.columns.map((column) =>
+                column.id === columnId
+                  ? {
+                      ...column,
+                      widgets: column.widgets.filter(
+                        (widget) => widget.id !== widgetId,
+                      ),
+                    }
+                  : column,
+              ),
+            }
+          : row,
+      ),
+    }));
+  }
+
+  function updateCanvasWidgetSettings(
+    rowId: string,
+    columnId: string,
+    widgetId: string,
+    settings: Record<string, unknown>,
+  ) {
+    updateCanvas((canvas) => ({
+      ...canvas,
+      rows: canvas.rows.map((row) =>
+        row.id === rowId
+          ? {
+              ...row,
+              columns: row.columns.map((column) =>
+                column.id === columnId
+                  ? {
+                      ...column,
+                      widgets: column.widgets.map((widget) =>
+                        widget.id === widgetId
+                          ? { ...widget, settings }
+                          : widget,
+                      ),
+                    }
+                  : column,
+              ),
+            }
+          : row,
+      ),
+    }));
+  }
+
+  function moveCanvasWidget(
+    sourceRowId: string,
+    sourceColumnId: string,
+    widgetId: string,
+    targetRowId: string,
+    targetColumnId: string,
+  ) {
+    updateCanvas((canvas) => {
+      let moved: PageBuilderWidgetConfig | undefined;
+      const rowsWithoutMoved = canvas.rows.map((row) => ({
+        ...row,
+        columns: row.columns.map((column) => {
+          if (
+            row.id !== sourceRowId ||
+            column.id !== sourceColumnId
+          ) {
+            return column;
+          }
+          moved = column.widgets.find((widget) => widget.id === widgetId);
+          return {
+            ...column,
+            widgets: column.widgets.filter(
+              (widget) => widget.id !== widgetId,
+            ),
+          };
+        }),
+      }));
+      if (!moved) return canvas;
+      return {
+        ...canvas,
+        rows: rowsWithoutMoved.map((row) =>
+          row.id === targetRowId
+            ? {
+                ...row,
+                columns: row.columns.map((column) =>
+                  column.id === targetColumnId
+                    ? {
+                        ...column,
+                        widgets: [...column.widgets, moved as PageBuilderWidgetConfig],
+                      }
+                    : column,
+                ),
+              }
+            : row,
+        ),
+      };
+    });
+  }
+
+  function addCanvasColumn(rowId: string) {
+    updateCanvas((canvas) => ({
+      ...canvas,
+      rows: canvas.rows.map((row) => {
+        if (row.id !== rowId || row.columns.length >= 6) return row;
+        const count = row.columns.length + 1;
+        return {
+          ...row,
+          columns: [
+            ...row.columns.map((column) => ({
+              ...column,
+              width: Math.round(100 / count),
+            })),
+            {
+              id: createBuilderId("column"),
+              width: Math.round(100 / count),
+              widgets: [],
+            },
+          ],
+        };
+      }),
+    }));
+  }
+
+  function removeCanvasColumn(rowId: string, columnId: string) {
+    updateCanvas((canvas) => ({
+      ...canvas,
+      rows: canvas.rows.map((row) => {
+        if (row.id !== rowId || row.columns.length <= 1) return row;
+        const columns = row.columns.filter(
+          (column) => column.id !== columnId,
+        );
+        const width = Math.round(100 / columns.length);
+        return {
+          ...row,
+          columns: columns.map((column) => ({ ...column, width })),
+        };
+      }),
+    }));
+  }
+
   async function saveLayout() {
     if (!layout) return;
     setSaving(true);
@@ -314,11 +649,19 @@ export default function TenantHomepageLayoutPage() {
             locale: layout.locale,
             widgets: layout.widgets,
             breakingStories: parseBreakingStoriesText(breakingStoriesText),
+            canvas: layout.canvas ?? createEmptyCanvas(),
+            publishedCanvas: layout.canvas ?? createEmptyCanvas(),
           }),
         },
       );
-      setLayout(updated);
-      setSavedLayout(updated);
+      const normalized = {
+        ...updated,
+        canvas: parsePageBuilderCanvas(updated.canvas) ?? createEmptyCanvas(),
+        publishedCanvas:
+          parsePageBuilderCanvas(updated.publishedCanvas) ?? createEmptyCanvas(),
+      };
+      setLayout(normalized);
+      setSavedLayout(normalized);
       setBreakingStoriesText(updated.breakingStories.join("\n"));
       setPreviewRevision((revision) => revision + 1);
       setSuccess("Homepage layout published to your tenant website.");
@@ -395,12 +738,14 @@ export default function TenantHomepageLayoutPage() {
         locale: layout.locale,
         widgets: layout.widgets,
         breakingStories: parseBreakingStoriesText(breakingStoriesText),
+        canvas: layout.canvas,
       }) !==
         JSON.stringify({
           themeId: savedLayout.themeId,
           locale: savedLayout.locale,
           widgets: savedLayout.widgets,
           breakingStories: savedLayout.breakingStories,
+          canvas: savedLayout.canvas,
         }),
   );
   const breakingStoryCount = parseBreakingStoriesText(breakingStoriesText).length;
@@ -423,6 +768,8 @@ export default function TenantHomepageLayoutPage() {
         locale: layout.locale,
         widgets: layout.widgets,
         breakingStories: parseBreakingStoriesText(breakingStoriesText),
+        canvas: layout.canvas ?? null,
+        publishedCanvas: layout.publishedCanvas ?? null,
       },
     };
     const blob = new Blob([JSON.stringify(backup, null, 2)], {
@@ -651,6 +998,7 @@ export default function TenantHomepageLayoutPage() {
                             breakingStories:
                               parseBreakingStoriesText(breakingStoriesText),
                           }}
+                          usePublishedCanvas={false}
                         />
                       </div>
                     ) : null}
@@ -705,6 +1053,289 @@ export default function TenantHomepageLayoutPage() {
                 );
               })}
             </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Page Builder Canvas</CardTitle>
+                  <CardDescription>
+                    Build a tenant-specific homepage with rows, columns, and
+                    approved widgets. Publish applies the canvas to the public
+                    website.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" onClick={() => addCanvasRow(1)}>
+                      <Plus className="mr-2 size-4" />
+                      Add 1-column row
+                    </Button>
+                    <Button type="button" variant="outline" onClick={() => addCanvasRow(2)}>
+                      <Plus className="mr-2 size-4" />
+                      Add 2-column row
+                    </Button>
+                    <Button type="button" variant="outline" onClick={() => addCanvasRow(3)}>
+                      <Plus className="mr-2 size-4" />
+                      Add 3-column row
+                    </Button>
+                  </div>
+
+                  <div className="space-y-4">
+                    {(layout.canvas?.rows ?? []).map((row, rowIndex) => (
+                      <section
+                        key={row.id}
+                        className="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950"
+                      >
+                        <div className="mb-3 flex items-center justify-between gap-2">
+                          <div className="text-sm font-semibold">
+                            Row {rowIndex + 1}
+                          </div>
+                          <div className="flex gap-1">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon-sm"
+                              disabled={rowIndex === 0}
+                              onClick={() => moveCanvasRow(row.id, -1)}
+                              aria-label="Move row up"
+                            >
+                              <ArrowUp className="size-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon-sm"
+                              disabled={
+                                rowIndex === (layout.canvas?.rows.length ?? 0) - 1
+                              }
+                              onClick={() => moveCanvasRow(row.id, 1)}
+                              aria-label="Move row down"
+                            >
+                              <ArrowDown className="size-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon-sm"
+                              onClick={() => addCanvasColumn(row.id)}
+                              disabled={row.columns.length >= 6}
+                              aria-label="Add column"
+                            >
+                              <Plus className="size-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon-sm"
+                              onClick={() => removeCanvasRow(row.id)}
+                              aria-label="Delete row"
+                            >
+                              <Trash2 className="size-4 text-destructive" />
+                            </Button>
+                          </div>
+                        </div>
+
+                        <div
+                          className="grid gap-3"
+                          style={{
+                            gridTemplateColumns: `repeat(${row.columns.length}, minmax(0, 1fr))`,
+                          }}
+                        >
+                          {row.columns.map((column, columnIndex) => (
+                            <div
+                              key={column.id}
+                              className="min-w-0 rounded-lg border bg-white p-3 dark:bg-slate-900"
+                              onDragOver={(event) => event.preventDefault()}
+                              onDrop={(event) => {
+                                event.preventDefault();
+                                try {
+                                  const payload = JSON.parse(
+                                    event.dataTransfer.getData(
+                                      "application/x-page-widget",
+                                    ),
+                                  ) as {
+                                    rowId: string;
+                                    columnId: string;
+                                    widgetId: string;
+                                  };
+                                  moveCanvasWidget(
+                                    payload.rowId,
+                                    payload.columnId,
+                                    payload.widgetId,
+                                    row.id,
+                                    column.id,
+                                  );
+                                } catch {
+                                  setError("Could not move the widget.");
+                                }
+                              }}
+                            >
+                              <div className="mb-2 flex items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-muted-foreground">
+                                  Column {columnIndex + 1}
+                                </span>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  disabled={row.columns.length <= 1}
+                                  onClick={() =>
+                                    removeCanvasColumn(row.id, column.id)
+                                  }
+                                  aria-label="Delete column"
+                                >
+                                  <Trash2 className="size-3.5 text-destructive" />
+                                </Button>
+                              </div>
+
+                              <label className="grid gap-1 text-xs font-medium">
+                                Add widget
+                                <select
+                                  defaultValue=""
+                                  onChange={(event) => {
+                                    if (!event.target.value) return;
+                                    addCanvasWidget(
+                                      row.id,
+                                      column.id,
+                                      event.target.value as PageBuilderWidgetType,
+                                    );
+                                    event.target.value = "";
+                                  }}
+                                  className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                                >
+                                  <option value="" disabled>
+                                    Choose a widget
+                                  </option>
+                                  {PAGE_BUILDER_WIDGET_TYPES.map((type) => (
+                                    <option key={type} value={type}>
+                                      {type.replaceAll("-", " ")}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+
+                              <div className="mt-3 space-y-2">
+                                {column.widgets.map((widget) => (
+                                  <div
+                                    key={widget.id}
+                                    className="space-y-2 rounded-md border px-2 py-2"
+                                    draggable
+                                    onDragStart={(event) => {
+                                      event.dataTransfer.effectAllowed = "move";
+                                      event.dataTransfer.setData(
+                                        "application/x-page-widget",
+                                        JSON.stringify({
+                                          rowId: row.id,
+                                          columnId: column.id,
+                                          widgetId: widget.id,
+                                        }),
+                                      );
+                                    }}
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="min-w-0 truncate text-sm font-medium">
+                                        {widget.type.replaceAll("-", " ")}
+                                      </span>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon-sm"
+                                        onClick={() =>
+                                          removeCanvasWidget(
+                                            row.id,
+                                            column.id,
+                                            widget.id,
+                                          )
+                                        }
+                                        aria-label={`Remove ${widget.type} widget`}
+                                      >
+                                        <Trash2 className="size-3.5 text-destructive" />
+                                      </Button>
+                                    </div>
+                                    {["image-banner", "social-links", "html-content"].includes(
+                                      widget.type,
+                                    ) ? (
+                                      <label className="grid gap-1 text-[11px] text-muted-foreground">
+                                        Widget settings (JSON)
+                                        <textarea
+                                          defaultValue={JSON.stringify(
+                                            widget.settings,
+                                            null,
+                                            2,
+                                          )}
+                                          onBlur={(event) => {
+                                            try {
+                                              const parsed = JSON.parse(
+                                                event.target.value,
+                                              ) as unknown;
+                                              if (
+                                                parsed &&
+                                                typeof parsed === "object" &&
+                                                !Array.isArray(parsed)
+                                              ) {
+                                                updateCanvasWidgetSettings(
+                                                  row.id,
+                                                  column.id,
+                                                  widget.id,
+                                                  parsed as Record<
+                                                    string,
+                                                    unknown
+                                                  >,
+                                                );
+                                              }
+                                            } catch {
+                                              setError(
+                                                "Widget settings must be valid JSON.",
+                                              );
+                                            }
+                                          }}
+                                          rows={4}
+                                          className="rounded border border-input bg-background px-2 py-1 font-mono text-[11px]"
+                                        />
+                                      </label>
+                                    ) : null}
+                                  </div>
+                                ))}
+                                {column.widgets.length === 0 ? (
+                                  <p className="rounded-md border border-dashed px-2 py-3 text-center text-xs text-muted-foreground">
+                                    Drop or add a widget here
+                                  </p>
+                                ) : null}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    ))}
+                    {(layout.canvas?.rows.length ?? 0) === 0 ? (
+                      <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+                        No canvas rows yet. Add a row to start designing.
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <label className="grid gap-2 text-sm font-medium">
+                    Tenant scoped custom CSS
+                    <textarea
+                      value={layout.canvas?.customCss ?? ""}
+                      onChange={(event) =>
+                        updateCanvas((canvas) => ({
+                          ...canvas,
+                          customCss: event.target.value.slice(0, 10000),
+                        }))
+                      }
+                      rows={6}
+                      maxLength={10000}
+                      placeholder=".tenant-canvas .my-widget { ... }"
+                      className="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs"
+                    />
+                  </label>
+                  <p className="text-xs text-muted-foreground">
+                    CSS is applied only inside this tenant canvas. External
+                    imports, JavaScript expressions, URL resources, and scripts
+                    are blocked.
+                  </p>
+                </CardContent>
               </Card>
 
               <Card>

@@ -12,6 +12,7 @@ import { buildNewsPortalNavigation } from "@/lib/news-portal-navigation";
 import {
   DEFAULT_HOMEPAGE_LAYOUT,
   type HomepageLayoutConfig,
+  type PageBuilderWidgetConfig,
 } from "@/lib/homepage-layout";
 import {
   buildTenantNewsStories,
@@ -43,6 +44,7 @@ export function DemoNewsHomepage({
   siteDomain,
   searchQuery = "",
   searchResultCount,
+  usePublishedCanvas = true,
 }: {
   tenant?: PublicTenantInfo;
   homepageLayout?: HomepageLayoutConfig;
@@ -51,6 +53,7 @@ export function DemoNewsHomepage({
   siteDomain?: string;
   searchQuery?: string;
   searchResultCount?: number;
+  usePublishedCanvas?: boolean;
 }) {
   const locale = homepageLayout.locale;
   const copy = getPublicSiteCopy(locale);
@@ -89,6 +92,132 @@ export function DemoNewsHomepage({
   const headlines = newsStories
     .filter((_, index) => index !== activeStory)
     .slice(0, 5);
+  const canvas = usePublishedCanvas
+    ? homepageLayout.publishedCanvas
+    : homepageLayout.canvas;
+
+  function renderCanvasWidget(widget: PageBuilderWidgetConfig) {
+    if (widget.type === "headline-ticker") {
+      return (
+        <div className="tenant-widget tenant-widget-ticker">
+          {breakingStories.slice(0, 8).join(" • ")}
+        </div>
+      );
+    }
+    if (widget.type === "featured-story") {
+      if (!featuredStory) return null;
+      return (
+        <article className="tenant-widget tenant-widget-featured">
+          {featuredStory.image ? (
+            <NewsStoryImage
+              src={featuredStory.image}
+              className="tenant-widget-featured-image"
+            />
+          ) : null}
+          <span>{featuredStory.category}</span>
+          <Link href={featuredStory.href}>
+            <h2>{featuredStory.title}</h2>
+          </Link>
+        </article>
+      );
+    }
+    if (widget.type === "latest-stories") {
+      return (
+        <section className="tenant-widget tenant-widget-grid">
+          <h2>తాజా వార్తలు</h2>
+          <div>
+            {newsStories.slice(0, 8).map((story) => (
+              <article key={story.href}>
+                {story.image ? (
+                  <NewsStoryImage
+                    src={story.image}
+                    className="tenant-widget-grid-image"
+                  />
+                ) : null}
+                <Link href={story.href}>{story.title}</Link>
+              </article>
+            ))}
+          </div>
+        </section>
+      );
+    }
+    if (widget.type === "category-feed") {
+      return (
+        <section className="tenant-widget tenant-widget-categories">
+          {latestCategoryGroups.map(([categoryId, group]) => (
+            <div key={categoryId}>
+              <h2>{group.category}</h2>
+              {group.stories.slice(0, 4).map((story) => (
+                <Link key={story.href} href={story.href}>
+                  {story.title}
+                </Link>
+              ))}
+            </div>
+          ))}
+        </section>
+      );
+    }
+    if (widget.type === "trending-news") {
+      return (
+        <aside className="tenant-widget tenant-widget-trending">
+          <h2>ట్రెండింగ్ వార్తలు</h2>
+          <ol>
+            {trendingStories.map((story) => (
+              <li key={story.href}>
+                <Link href={story.href}>{story.title}</Link>
+              </li>
+            ))}
+          </ol>
+        </aside>
+      );
+    }
+    if (widget.type === "image-banner") {
+      const imageUrl =
+        typeof widget.settings.imageUrl === "string"
+          ? widget.settings.imageUrl
+          : "";
+      const title =
+        typeof widget.settings.title === "string"
+          ? widget.settings.title
+          : "";
+      if (!imageUrl) return null;
+      return (
+        <div className="tenant-widget tenant-widget-banner">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={imageUrl} alt={title} />
+          {title ? <h2>{title}</h2> : null}
+        </div>
+      );
+    }
+    if (widget.type === "social-links") {
+      const label =
+        typeof widget.settings.label === "string"
+          ? widget.settings.label
+          : "Social";
+      return (
+        <div className="tenant-widget tenant-widget-social">
+          <strong>{label}</strong>
+        </div>
+      );
+    }
+    if (widget.type === "html-content") {
+      const content =
+        typeof widget.settings.text === "string"
+          ? widget.settings.text
+          : "";
+      return (
+        <div className="tenant-widget tenant-widget-html">
+          {content}
+        </div>
+      );
+    }
+    return (
+      <section className="tenant-widget">
+        <h2>{tenant?.name ?? brandName}</h2>
+        <p>{tenant?.organizationName ?? brandTagline}</p>
+      </section>
+    );
+  }
 
   function moveStory(direction: number) {
     if (newsStories.length < 2) return;
@@ -127,7 +256,40 @@ export function DemoNewsHomepage({
         </section>
       ) : null}
 
-      {enabledWidgets.map((widget) => {
+      {canvas?.rows.length ? (
+        <div className="tenant-canvas">
+          {canvas.customCss ? (
+            <style>{canvas.customCss}</style>
+          ) : null}
+          {canvas.rows.map((row) => (
+            <section
+              key={row.id}
+              className="tenant-canvas-row news-shell"
+              style={{
+                gap: `${row.gap ?? 16}px`,
+                background: row.background ?? undefined,
+              }}
+            >
+              {row.columns.map((column) => (
+                <div
+                  key={column.id}
+                  className="tenant-canvas-column"
+                  style={{ flexBasis: `${column.width}%` }}
+                >
+                  {column.widgets.map((widget) => (
+                    <div key={widget.id}>
+                      {renderCanvasWidget(widget)}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </section>
+          ))}
+        </div>
+      ) : null}
+
+      {!canvas?.rows.length
+        ? enabledWidgets.map((widget) => {
         if (widget.type === "headline-ticker") return null;
 
         if (widget.type === "featured-story") {
@@ -345,7 +507,8 @@ export function DemoNewsHomepage({
             <p>{tenant?.organizationName || copy.newsroomFallback}</p>
           </section>
         );
-      })}
+        })
+        : null}
 
       <NewsPortalFooter
         tenant={footerTenant}

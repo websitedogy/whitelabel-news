@@ -55,6 +55,14 @@ describe('PublicSiteService', () => {
         themeId: 'modern',
         locale: 'te-IN',
         breakingStories: [],
+        canvas: {
+          rows: [],
+          customCss: '',
+        },
+        publishedCanvas: {
+          rows: [],
+          customCss: '',
+        },
         widgets: [
           { type: 'headline-ticker', enabled: true },
           { type: 'featured-story', enabled: true },
