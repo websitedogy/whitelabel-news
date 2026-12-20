@@ -10,6 +10,8 @@ import {
   Query,
 } from '@nestjs/common';
 import { PlatformRoles } from '../auth/platform-roles.decorator.js';
+import { UpdateAddonApprovalDto } from '../addons/addons.dto.js';
+import { AddonsService } from '../addons/addons.service.js';
 import { CurrentAuth } from '../auth/tenant.decorator.js';
 import type { AuthContext } from '../auth/tenant.middleware.js';
 import {
@@ -21,6 +23,7 @@ import {
   ListUsersQueryDto,
   UpdateEntityStatusDto,
   UpdateTenantAdminDto,
+  UpdateTenantAdPolicyDto,
   UpdateTenantInfoDto,
 } from './super-admin.dto.js';
 import { SuperAdminService } from './super-admin.service.js';
@@ -28,7 +31,10 @@ import { SuperAdminService } from './super-admin.service.js';
 @PlatformRoles('PLATFORM_SUPER_ADMIN')
 @Controller({ path: 'super-admin', version: '1' })
 export class SuperAdminController {
-  constructor(private readonly superAdminService: SuperAdminService) {}
+  constructor(
+    private readonly superAdminService: SuperAdminService,
+    private readonly addonsService: AddonsService,
+  ) {}
 
   @Get('overview')
   getOverview(@CurrentAuth() auth: AuthContext | undefined) {
@@ -36,6 +42,30 @@ export class SuperAdminController {
       throw new ForbiddenException('Super Admin context required.');
     }
     return this.superAdminService.getOverview(auth.userId);
+  }
+
+  @Get('addons')
+  listAddons(@CurrentAuth() auth: AuthContext | undefined) {
+    if (!auth) {
+      throw new ForbiddenException('Super Admin context required.');
+    }
+    return this.addonsService.listCatalog(auth.userId);
+  }
+
+  @Patch('addons/:addonId/approval')
+  updateAddonApproval(
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('addonId') addonId: string,
+    @Body() dto: UpdateAddonApprovalDto,
+  ) {
+    if (!auth) {
+      throw new ForbiddenException('Super Admin context required.');
+    }
+    return this.addonsService.updateApproval(
+      auth.userId,
+      addonId,
+      dto.status,
+    );
   }
 
   @Get('tenants')
@@ -66,6 +96,33 @@ export class SuperAdminController {
       throw new ForbiddenException('Super Admin context required.');
     }
     return this.superAdminService.getTenantDetail(auth.userId, tenantId);
+  }
+
+  @Get('tenants/:tenantId/ad-policy')
+  getTenantAdPolicy(
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('tenantId') tenantId: string,
+  ) {
+    if (!auth) {
+      throw new ForbiddenException('Super Admin context required.');
+    }
+    return this.superAdminService.getTenantAdPolicy(auth.userId, tenantId);
+  }
+
+  @Patch('tenants/:tenantId/ad-policy')
+  updateTenantAdPolicy(
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('tenantId') tenantId: string,
+    @Body() dto: UpdateTenantAdPolicyDto,
+  ) {
+    if (!auth) {
+      throw new ForbiddenException('Super Admin context required.');
+    }
+    return this.superAdminService.updateTenantAdPolicy(
+      auth.userId,
+      tenantId,
+      dto.allowedPlacements,
+    );
   }
 
   @Post('tenants')

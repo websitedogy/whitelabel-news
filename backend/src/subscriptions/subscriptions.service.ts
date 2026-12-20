@@ -116,6 +116,11 @@ export class SubscriptionService {
       const previous = previousResult.rows[0];
 
       if (previous) {
+        if (previous.razorpaySubscriptionId) {
+          throw new BadRequestException(
+            'This tenant has an active Razorpay subscription. Replace it through the tenant billing checkout flow.',
+          );
+        }
         await tx.query({
           text: `UPDATE "TenantSubscription"
             SET status = 'CANCELLED', "cancelledAt" = $2, "updatedAt" = NOW()
@@ -128,8 +133,9 @@ export class SubscriptionService {
         text: `INSERT INTO "TenantSubscription"
           (id, "tenantId", "planId", status, "billingCycle", "trialEndsAt",
            "currentPeriodStart", "currentPeriodEnd", "effectiveMaxEditors",
-           "effectiveMaxStorageMb", "effectiveMaxArticles")
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+           "effectiveMaxStorageMb", "effectiveMaxArticles",
+           "effectiveMonthlyPrice", "effectiveAnnualPrice", "effectiveCurrency")
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
           RETURNING *`,
         values: [
           randomUUID(),
@@ -145,6 +151,9 @@ export class SubscriptionService {
           dto.maxArticlesOverride !== undefined
             ? dto.maxArticlesOverride
             : plan.maxArticles,
+          plan.monthlyPrice,
+          plan.annualPrice,
+          plan.currency,
         ],
       });
       const subscription = subscriptionResult.rows[0];
@@ -217,6 +226,21 @@ export class SubscriptionService {
 
       const nextStatus = dto.status ?? existing.status;
       const now = new Date();
+      const planChanged = nextPlan.id !== existing.planId;
+      if (planChanged && existing.razorpaySubscriptionId) {
+        throw new BadRequestException(
+          'A Razorpay-billed subscription must use the tenant billing plan-change flow.',
+        );
+      }
+      if (
+        dto.status === 'CANCELLED' &&
+        existing.razorpaySubscriptionId &&
+        existing.status !== 'CANCELLED'
+      ) {
+        throw new BadRequestException(
+          'Cancel this recurring subscription with Razorpay before marking it cancelled here.',
+        );
+      }
 
       // Do not silently change existing tenant limits unless explicitly requested or overridden
       const effectiveMaxEditors =
@@ -241,6 +265,12 @@ export class SubscriptionService {
           "billingCycle" = $4, "trialEndsAt" = $5, "cancelledAt" = $6,
           "suspendedAt" = $7, "effectiveMaxEditors" = $8,
           "effectiveMaxStorageMb" = $9, "effectiveMaxArticles" = $10,
+          "gracePeriodEndsAt" = CASE WHEN $3 = 'ACTIVE'
+            THEN NULL ELSE "gracePeriodEndsAt" END,
+          "billingSuspendedTenant" = CASE WHEN $3 = 'ACTIVE'
+            THEN FALSE ELSE "billingSuspendedTenant" END,
+          "effectiveMonthlyPrice" = $11, "effectiveAnnualPrice" = $12,
+          "effectiveCurrency" = $13,
           "updatedAt" = NOW()
           WHERE id = $1 RETURNING *`,
         values: [
@@ -262,9 +292,19 @@ export class SubscriptionService {
           effectiveMaxEditors,
           effectiveMaxStorageMb,
           effectiveMaxArticles,
+          planChanged ? nextPlan.monthlyPrice : existing.effectiveMonthlyPrice,
+          planChanged ? nextPlan.annualPrice : existing.effectiveAnnualPrice,
+          planChanged ? nextPlan.currency : existing.effectiveCurrency,
         ],
       });
       const updated = updatedResult.rows[0];
+      if (nextStatus === 'ACTIVE' && existing.billingSuspendedTenant) {
+        await tx.query({
+          text: `UPDATE "Tenant" SET status = 'ACTIVE', "updatedAt" = NOW()
+            WHERE id = $1 AND status = 'SUSPENDED'`,
+          values: [existing.tenantId],
+        });
+      }
       const relatedResult = await tx.query({
         text: `SELECT t.id, t.name, t.slug FROM "Tenant" t
           WHERE t.id = $1`,

@@ -2,6 +2,10 @@ import Link from "next/link";
 import { ArrowUp, Globe, Newspaper } from "lucide-react";
 import type { PublicTenantInfo } from "@/lib/public-site";
 import type { PublicNavigationItem } from "./public-site-header";
+import {
+  TenantAdPlacements,
+  type PublicAdSlot,
+} from "./tenant-ad";
 
 const ENGLISH_SECTION_LABELS: Record<string, string> = {
   "జాతీయం": "National",
@@ -39,15 +43,19 @@ export function NewsPortalFooter({
   domain,
   sections,
   stories,
+  adSlots = [],
 }: {
   tenant: PublicTenantInfo;
   domain: string;
   sections: PublicNavigationItem[];
   stories: NewsPortalFooterStory[];
+  adSlots?: PublicAdSlot[];
 }) {
   const year = new Date().getFullYear();
 
   return (
+    <>
+    <TenantAdPlacements ads={adSlots} placement="footer" />
     <footer className="news-footer" id="about">
       <div className="news-footer-accent" />
       <div className="news-shell news-footer-grid">
@@ -136,5 +144,6 @@ export function NewsPortalFooter({
         </div>
       </div>
     </footer>
+    </>
   );
 }

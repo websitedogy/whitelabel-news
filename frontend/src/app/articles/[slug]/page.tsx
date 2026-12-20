@@ -24,6 +24,7 @@ import {
   type PageBuilderCanvasConfig,
 } from "@/lib/homepage-layout";
 import { PublicPageCanvas } from "@/components/page-builder/public-page-canvas";
+import { TenantAdPlacements } from "@/components/public-site/tenant-ad";
 
 export async function generateMetadata({
   params,
@@ -38,21 +39,48 @@ export async function generateMetadata({
     hostname,
     protocol,
   );
+  const title =
+    data.article.socialTitle || data.article.seoTitle || data.article.title;
+  const description =
+    data.article.socialDescription ||
+    data.article.metaDescription ||
+    data.article.summary ||
+    data.article.subtitle ||
+    undefined;
+  const canonicalBaseUrl =
+    data.tenant.canonicalBaseUrl ?? `${protocol}://${hostname}`;
+  const canonicalUrl = `${canonicalBaseUrl}/articles/${encodeURIComponent(data.article.slug)}`;
+  const seo = data.websiteConfig?.seo ?? {};
+  const socialImage =
+    data.article.imageUrl ||
+    (typeof seo.socialImageUrl === "string" ? seo.socialImageUrl : undefined);
   return {
-    title: data.article.seoTitle || data.article.title,
-    description:
-      data.article.metaDescription ||
-      data.article.summary ||
-      data.article.subtitle ||
-      undefined,
+    title,
+    description,
+    alternates: { canonical: canonicalUrl },
+    robots:
+      data.article.noIndex || seo.robots === "noindex,nofollow"
+        ? { index: false, follow: false }
+        : { index: true, follow: true },
     openGraph: {
-      title: data.article.seoTitle || data.article.title,
-      description:
-        data.article.metaDescription ||
-        data.article.summary ||
-        data.article.subtitle ||
-        undefined,
-      images: data.article.imageUrl ? [data.article.imageUrl] : undefined,
+      type: "article",
+      title,
+      description,
+      url: canonicalUrl,
+      siteName: data.tenant.name,
+      publishedTime: data.article.publishedAt ?? undefined,
+      modifiedTime: data.article.updatedAt,
+      images: socialImage ? [socialImage] : undefined,
+    },
+    twitter: {
+      card: socialImage ? "summary_large_image" : "summary",
+      title,
+      description,
+      images: socialImage ? [socialImage] : undefined,
+      site:
+        typeof seo.twitterHandle === "string" && seo.twitterHandle
+          ? `@${seo.twitterHandle.replace(/^@/, "")}`
+          : undefined,
     },
   };
 }
@@ -82,6 +110,10 @@ export default async function PublicArticlePage({
   ]);
 
   const { tenant, article } = data;
+  const canonicalBaseUrl =
+    tenant.canonicalBaseUrl ?? `${protocol}://${hostname}`;
+  const articleUrl = `${canonicalBaseUrl}/articles/${encodeURIComponent(article.slug)}`;
+  const shareText = `${article.socialTitle || article.title} ${articleUrl}`;
   const category = article.categories?.[0];
   const tenantHeadlines = buildTenantNewsStories(site.articles, tenant.locale);
   const articleCanvasPage = (
@@ -102,6 +134,74 @@ export default async function PublicArticlePage({
   const topHeadlines = tenantHeadlines.slice(0, 5);
   const copy = getPublicSiteCopy(tenant.locale);
   const displayDate = article.publishedAt ?? article.createdAt;
+  const articleCanonicalUrl = articleUrl;
+  const publisher = {
+    "@type": "Organization",
+    name: tenant.name,
+    ...(tenant.logoUrl
+      ? {
+          logo: {
+            "@type": "ImageObject",
+            url: tenant.logoUrl,
+          },
+        }
+      : {}),
+  };
+  const structuredNewsArticle = {
+    "@context": "https://schema.org",
+    "@type": "NewsArticle",
+    mainEntityOfPage: {
+      "@type": "WebPage",
+      "@id": articleCanonicalUrl,
+    },
+    headline: article.title,
+    ...(article.summary ? { description: article.summary } : {}),
+    ...(article.imageUrl ? { image: [article.imageUrl] } : {}),
+    ...(article.publishedAt ? { datePublished: article.publishedAt } : {}),
+    ...(article.updatedAt ? { dateModified: article.updatedAt } : {}),
+    author: article.authors?.length
+      ? article.authors.map((author) => ({
+          "@type": "Person",
+          name: author.name || tenant.name,
+        }))
+      : article.authorName
+        ? { "@type": "Person", name: article.authorName }
+        : publisher,
+    publisher,
+    ...(category ? { articleSection: category.name } : {}),
+    inLanguage: article.language === "te" ? "te-IN" : "en-US",
+    isAccessibleForFree: true,
+  };
+  const structuredBreadcrumbs = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      {
+        "@type": "ListItem",
+        position: 1,
+        name: "Home",
+        item: `${canonicalBaseUrl}/`,
+      },
+      {
+        "@type": "ListItem",
+        position: 2,
+        name: category?.name || formatPostType(article.postType, tenant.locale),
+        item: category
+          ? `${canonicalBaseUrl}/?category=${encodeURIComponent(category.slug)}`
+          : `${canonicalBaseUrl}/?type=${encodeURIComponent(article.postType)}`,
+      },
+      {
+        "@type": "ListItem",
+        position: 3,
+        name: article.title,
+        item: articleCanonicalUrl,
+      },
+    ],
+  };
+  const jsonLd = JSON.stringify([
+    structuredNewsArticle,
+    structuredBreadcrumbs,
+  ]).replace(/</g, "\\u003c");
   const navigationItems = article.categories?.length
     ? article.categories.map((category) => ({
         label: category.name,
@@ -119,10 +219,15 @@ export default async function PublicArticlePage({
       id="top"
       className={`portal-theme portal-theme--${tenant.themeId} news-template--${themeTemplate?.articleTemplate ?? "classic"} min-h-screen bg-white text-slate-950 dark:bg-slate-950 dark:text-slate-50`}
     >
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: jsonLd }}
+      />
       <NewsPortalHeader
         tenant={tenant}
         navigationItems={buildNewsPortalNavigation(navigationItems)}
         breakingStories={[article.title]}
+        adSlots={site.websiteConfig?.ads ?? []}
       />
       {articleCanvasPage?.publishedCanvas?.rows.length ? (
         <PublicPageCanvas
@@ -158,13 +263,50 @@ export default async function PublicArticlePage({
                 {article.subtitle || article.summary}
               </p>
             ) : null}
+            <p className="mt-4 text-sm text-slate-600 dark:text-slate-300">
+              {article.authors?.length
+                ? `By ${article.authors
+                    .map((author) => author.name)
+                    .filter(Boolean)
+                    .join(", ")}`
+                : article.authorName
+                  ? `By ${article.authorName}`
+                  : null}
+              {article.publishedAt ? (
+                <time dateTime={article.publishedAt}>
+                  {(article.authors?.length || article.authorName ? " · " : "") +
+                    formatPortalDate(article.publishedAt, "en-US")}
+                </time>
+              ) : null}
+            </p>
+            {article.translations?.length ? (
+              <nav
+                className="mt-3 flex flex-wrap gap-3 text-sm"
+                aria-label="Available translations"
+              >
+                {article.translations.map((translation) => (
+                  <Link
+                    key={translation.id}
+                    href={`/articles/${encodeURIComponent(translation.slug)}`}
+                    hrefLang={translation.language}
+                    className="text-blue-700 underline dark:text-blue-300"
+                  >
+                    {translation.language === "te" ? "తెలుగు" : "English"}
+                  </Link>
+                ))}
+              </nav>
+            ) : null}
 
           </header>
 
           {article.imageUrl ? (
             <figure className="news-article-hero">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={article.imageUrl} alt={article.title} />
+              <NewsStoryImage
+                src={article.imageUrl}
+                alt={article.title}
+                className="news-article-hero-image"
+                priority
+              />
             </figure>
           ) : (
             <div className="news-article-no-cover" role="status">
@@ -173,6 +315,10 @@ export default async function PublicArticlePage({
             </div>
           )}
 
+          <TenantAdPlacements
+            ads={site.websiteConfig?.ads}
+            placement="in-article"
+          />
           <div className="news-article-content">
             {article.summary && article.subtitle ? (
               <p className="news-article-summary">{article.summary}</p>
@@ -197,6 +343,64 @@ export default async function PublicArticlePage({
                   </Link>
                 ))}
               </div>
+            ) : null}
+            <nav
+              className="mt-6 flex flex-wrap items-center gap-3 border-t border-slate-200 pt-4 text-sm"
+              aria-label="Share this story"
+            >
+              <span className="font-semibold">Share:</span>
+              <a
+                href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(articleUrl)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="text-blue-700 underline dark:text-blue-300"
+              >
+                Facebook
+              </a>
+              <a
+                href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareText)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="text-blue-700 underline dark:text-blue-300"
+              >
+                X
+              </a>
+              <a
+                href={`https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="text-blue-700 underline dark:text-blue-300"
+              >
+                WhatsApp
+              </a>
+            </nav>
+            {article.relatedArticles?.length ? (
+              <section className="mt-8 border-t border-slate-200 pt-5">
+                <h2 className="mb-4 text-xl font-semibold">Related stories</h2>
+                <ul className="grid gap-4 sm:grid-cols-2">
+                  {article.relatedArticles.map((related) => (
+                    <li key={related.id} className="border border-slate-200">
+                      <Link
+                        href={`/articles/${encodeURIComponent(related.slug)}`}
+                        className="block p-3 hover:bg-slate-50 dark:hover:bg-slate-900"
+                      >
+                        {related.imageUrl ? (
+                          <NewsStoryImage
+                            src={related.imageUrl}
+                            className="mb-3 aspect-video w-full object-cover"
+                          />
+                        ) : null}
+                        <h3 className="font-semibold">{related.title}</h3>
+                        {related.summary ? (
+                          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                            {related.summary}
+                          </p>
+                        ) : null}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ) : null}
           </div>
         </article>
@@ -247,6 +451,10 @@ export default async function PublicArticlePage({
                 ))}
             </ol>
           </section>
+          <TenantAdPlacements
+            ads={site.websiteConfig?.ads}
+            placement="sidebar"
+          />
         </aside>
         </div>
       </div>
@@ -264,6 +472,7 @@ export default async function PublicArticlePage({
             date: formatPortalDate(displayDate, "en-US"),
           },
         ]}
+        adSlots={site.websiteConfig?.ads ?? []}
       />
     </main>
   );

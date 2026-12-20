@@ -6,6 +6,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
 import { DatabaseService } from '../database/database.service.js';
 import type { CreatePlanDto, UpdatePlanDto } from './plans.dto.js';
 
@@ -20,8 +21,14 @@ const DEFAULT_SAAS_PLANS = [
     maxStorageMb: 1024,
     maxArticles: 100,
     mediaUploadLimitMb: 5,
+    customDomainSupport: false,
+    pageBuilderLevel: 'BASIC',
+    analyticsLevel: 'BASIC',
+    customBrandingEnabled: false,
+    allowedAddonIds: [],
     allowedThemeIds: ['modern'],
-    features: ['Custom domain website', 'Up to 2 editors', '1 GB R2 storage'],
+    allowedAdPlacements: [],
+    features: ['Platform subdomain', 'Up to 2 editors', '1 GB R2 storage'],
     isDefault: true,
   },
   {
@@ -34,7 +41,13 @@ const DEFAULT_SAAS_PLANS = [
     maxStorageMb: 10240,
     maxArticles: 2500,
     mediaUploadLimitMb: 15,
+    customDomainSupport: true,
+    pageBuilderLevel: 'BASIC',
+    analyticsLevel: 'BASIC',
+    customBrandingEnabled: true,
+    allowedAddonIds: [],
     allowedThemeIds: ['modern', 'classic'],
+    allowedAdPlacements: ['homepage-banner', 'footer'],
     features: [
       'Custom domain + DNS TXT verification',
       'Up to 10 editors',
@@ -52,7 +65,21 @@ const DEFAULT_SAAS_PLANS = [
     maxStorageMb: 51200,
     maxArticles: 25000,
     mediaUploadLimitMb: 50,
+    customDomainSupport: true,
+    pageBuilderLevel: 'ADVANCED',
+    analyticsLevel: 'ADVANCED',
+    customBrandingEnabled: true,
+    allowedAddonIds: [],
     allowedThemeIds: ['modern', 'classic', 'magazine'],
+    allowedAdPlacements: [
+      'header',
+      'below-navigation',
+      'homepage-banner',
+      'sidebar',
+      'in-article',
+      'footer',
+      'mobile',
+    ],
     features: [
       'Custom domain + priority SSL readiness',
       'Up to 35 editors',
@@ -71,7 +98,22 @@ const DEFAULT_SAAS_PLANS = [
     maxStorageMb: 256000,
     maxArticles: null,
     mediaUploadLimitMb: 100,
+    customDomainSupport: true,
+    pageBuilderLevel: 'ADVANCED',
+    analyticsLevel: 'ADVANCED',
+    customBrandingEnabled: true,
+    allowedAddonIds: [],
     allowedThemeIds: ['modern', 'classic', 'magazine'],
+    allowedAdPlacements: [
+      'header',
+      'below-navigation',
+      'homepage-banner',
+      'sidebar',
+      'in-article',
+      'between-articles',
+      'footer',
+      'mobile',
+    ],
     features: [
       'Unlimited articles',
       'Up to 250 editors',
@@ -116,8 +158,12 @@ export class PlanManagementService implements OnModuleInit {
         await this.database.query({
           text: `INSERT INTO "Plan" (id, name, slug, description, "monthlyPrice",
             "annualPrice", "maxEditors", "maxStorageMb", "maxArticles",
-            "mediaUploadLimitMb", features, "allowedThemeIds", status, "isDefault")
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $13, 'ACTIVE', $12)
+            "mediaUploadLimitMb", "customDomainSupport", "pageBuilderLevel",
+            "analyticsLevel", "customBrandingEnabled", features,
+            "allowedAddonIds", "allowedThemeIds", "allowedAdPlacements",
+            status, "isDefault")
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+              $13, $14, $15, $16, $17, $18, 'ACTIVE', $19)
             ON CONFLICT (slug) DO NOTHING`,
           values: [
             randomUUID(),
@@ -130,9 +176,15 @@ export class PlanManagementService implements OnModuleInit {
             plan.maxStorageMb,
             plan.maxArticles,
             plan.mediaUploadLimitMb,
+            plan.customDomainSupport,
+            plan.pageBuilderLevel,
+            plan.analyticsLevel,
+            plan.customBrandingEnabled,
             [...plan.features],
+            [...plan.allowedAddonIds],
+            [...plan.allowedThemeIds],
+            [...plan.allowedAdPlacements],
             plan.isDefault,
-            plan.allowedThemeIds,
           ],
         });
       }
@@ -162,11 +214,15 @@ export class PlanManagementService implements OnModuleInit {
   async createPlan(actorUserId: string, dto: CreatePlanDto) {
     const slug = dto.slug.trim().toLowerCase();
     return this.database.withPlatformAdminTransaction(actorUserId, async (tx) => {
+      await this.assertApprovedAddons(tx, dto.allowedAddonIds ?? []);
       const createdResult = await tx.query({
         text: `INSERT INTO "Plan" (id, name, slug, description, "monthlyPrice",
           "annualPrice", "maxEditors", "maxStorageMb", "maxArticles",
-          "mediaUploadLimitMb", features, "allowedThemeIds", status)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+          "mediaUploadLimitMb", "customDomainSupport", "pageBuilderLevel",
+          "analyticsLevel", "customBrandingEnabled", features,
+          "allowedAddonIds", "allowedThemeIds", "allowedAdPlacements", status)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+            $13, $14, $15, $16, $17, $18, $19)
           RETURNING *`,
         values: [
           randomUUID(),
@@ -179,9 +235,15 @@ export class PlanManagementService implements OnModuleInit {
           dto.maxStorageMb,
           dto.maxArticles ?? null,
           dto.mediaUploadLimitMb,
+          dto.customDomainSupport ?? false,
+          dto.pageBuilderLevel ?? 'BASIC',
+          dto.analyticsLevel ?? 'BASIC',
+          dto.customBrandingEnabled ?? false,
           dto.features ?? [],
-          dto.status ?? 'ACTIVE',
+          dto.allowedAddonIds ?? [],
           dto.allowedThemeIds ?? ['modern'],
+          dto.allowedAdPlacements ?? [],
+          dto.status ?? 'ACTIVE',
         ],
       });
       const created = createdResult.rows[0];
@@ -208,11 +270,18 @@ export class PlanManagementService implements OnModuleInit {
 
       // Updating a Plan updates catalog metadata cleanly without silently altering
       // snapshotted effective limits on existing TenantSubscription records.
+      if (dto.allowedAddonIds !== undefined) {
+        await this.assertApprovedAddons(tx, dto.allowedAddonIds);
+      }
       const updatedResult = await tx.query({
         text: `UPDATE "Plan" SET name = $2, description = $3, "monthlyPrice" = $4,
           "annualPrice" = $5, "maxEditors" = $6, "maxStorageMb" = $7,
-          "maxArticles" = $8, "mediaUploadLimitMb" = $9, features = $10,
-          "allowedThemeIds" = $11,
+          "maxArticles" = $8, "mediaUploadLimitMb" = $9,
+          "customDomainSupport" = $10, "pageBuilderLevel" = $11,
+          "analyticsLevel" = $12, "customBrandingEnabled" = $13,
+          features = $14,
+          "allowedAddonIds" = $15,
+          "allowedThemeIds" = $16, "allowedAdPlacements" = $17,
           "updatedAt" = NOW()
           WHERE id = $1 RETURNING *`,
         values: [
@@ -227,8 +296,14 @@ export class PlanManagementService implements OnModuleInit {
           dto.maxStorageMb ?? existing.maxStorageMb,
           dto.maxArticles !== undefined ? dto.maxArticles : existing.maxArticles,
           dto.mediaUploadLimitMb ?? existing.mediaUploadLimitMb,
+          dto.customDomainSupport ?? existing.customDomainSupport,
+          dto.pageBuilderLevel ?? existing.pageBuilderLevel,
+          dto.analyticsLevel ?? existing.analyticsLevel,
+          dto.customBrandingEnabled ?? existing.customBrandingEnabled,
           dto.features ?? existing.features,
+          dto.allowedAddonIds ?? existing.allowedAddonIds ?? [],
           dto.allowedThemeIds ?? existing.allowedThemeIds ?? ['modern'],
+          dto.allowedAdPlacements ?? existing.allowedAdPlacements ?? [],
         ],
       });
       const updated = updatedResult.rows[0];
@@ -241,6 +316,22 @@ export class PlanManagementService implements OnModuleInit {
 
       return updated;
     });
+  }
+
+  private async assertApprovedAddons(tx: PoolClient, addonIds: string[]) {
+    if (addonIds.length === 0) return;
+    const result = await tx.query<{ id: string; status: string }>({
+      text: `SELECT id, status FROM "PlatformAddon" WHERE id = ANY($1::text[])`,
+      values: [addonIds],
+    });
+    if (
+      result.rows.length !== addonIds.length ||
+      result.rows.some((addon) => addon.status !== 'APPROVED')
+    ) {
+      throw new ConflictException(
+        'Only registered and Super Admin-approved addons can be assigned to plans.',
+      );
+    }
   }
 
   async updatePlanStatus(

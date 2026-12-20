@@ -5,6 +5,10 @@ import Link from "next/link";
 import { Menu, Search, Smartphone, X } from "lucide-react";
 import type { PublicTenantInfo } from "@/lib/public-site";
 import type { PublicNavigationItem } from "./public-site-header";
+import {
+  TenantAdPlacements,
+  type PublicAdSlot,
+} from "./tenant-ad";
 
 export function NewsPortalHeader({
   tenant,
@@ -12,12 +16,14 @@ export function NewsPortalHeader({
   breakingStories,
   searchQuery = "",
   showBreakingTicker = true,
+  adSlots = [],
 }: {
   tenant: PublicTenantInfo;
   navigationItems: PublicNavigationItem[];
   breakingStories: string[];
   searchQuery?: string;
   showBreakingTicker?: boolean;
+  adSlots?: PublicAdSlot[];
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const date = new Intl.DateTimeFormat(tenant.locale, {
@@ -94,6 +100,7 @@ export function NewsPortalHeader({
           {menuOpen ? <X /> : <Menu />}
         </button>
       </header>
+      <TenantAdPlacements ads={adSlots} placement="header" />
 
       <nav
         className={`news-navigation${menuOpen ? " is-open" : ""}`}
@@ -112,6 +119,8 @@ export function NewsPortalHeader({
           ))}
         </div>
       </nav>
+      <TenantAdPlacements ads={adSlots} placement="below-navigation" />
+      <TenantAdPlacements ads={adSlots} placement="mobile" />
 
       {showBreakingTicker ? (
         <div className="news-breaking">

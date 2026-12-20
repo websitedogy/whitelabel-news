@@ -1,22 +1,34 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
 import { AuditService } from '../auth/audit.service.js';
+import {
+  AD_PLACEMENTS,
+  getEffectiveAdPlacements,
+  sanitizeTenantAds,
+} from '../ads/ad-config.js';
 import type { PoolClient } from 'pg';
 import type { UpdateWebsiteConfigDto } from './website-config.dto.js';
 import { validateAndSanitizeCanvas } from './canvas-validation.js';
 import type { PageBuilderCanvasConfig } from '../homepage-layout/homepage-layout.config.js';
+import {
+  normalizeTenantSeoSettings,
+  validateTenantSeoSettingsPatch,
+} from '../public-site/seo-settings.js';
 
 export interface TenantWebsiteConfig {
   seo: Record<string, unknown>;
   menus: Record<string, unknown>[];
   pages: Record<string, unknown>[];
   ads: Record<string, unknown>[];
+  allowedAdPlacements: string[];
   addons: Record<string, unknown>[];
   updatedAt: Date | null;
+  canonicalBaseUrl?: string | null;
 }
 
 @Injectable()
@@ -41,13 +53,30 @@ export class WebsiteConfigService {
         values: [tenantId],
       });
       const stored = result.rows[0];
-      return stored ?? {
+      const domainResult = await tx.query<{ domain: string }>({
+        text: `SELECT domain FROM "TenantDomain"
+          WHERE "tenantId" = $1 AND type = 'CUSTOM' AND "isPrimary" = TRUE
+            AND status = 'ACTIVE' AND "verificationStatus" = 'VERIFIED'
+            AND "routingStatus" = 'READY' AND "sslStatus" = 'ACTIVE'
+            AND "expiresAt" > NOW()
+          LIMIT 1`,
+        values: [tenantId],
+      });
+      const canonicalBaseUrl = domainResult.rows[0]?.domain
+        ? `https://${domainResult.rows[0].domain}`
+        : null;
+      return {
+        ...(stored ?? {
         seo: {},
         menus: [],
         pages: [],
         ads: [],
         addons: [],
         updatedAt: null,
+        }),
+        seo: { ...normalizeTenantSeoSettings(stored?.seo) },
+        allowedAdPlacements: await getEffectiveAdPlacements(tx, tenantId),
+        canonicalBaseUrl,
       };
     });
   }
@@ -91,6 +120,19 @@ export class WebsiteConfigService {
       if (!existing) {
         throw new NotFoundException('Website configuration not found.');
       }
+      const allowedAdPlacements = await getEffectiveAdPlacements(tx, tenantId);
+      let nextAds = existing.ads;
+      if (dto.ads !== undefined) {
+        const submittedAds = sanitizeTenantAds(dto.ads, allowedAdPlacements);
+        const submittedIds = new Set(submittedAds.map((slot) => slot.id));
+        const existingAds = sanitizeTenantAds(existing.ads, AD_PLACEMENTS);
+        const retainedRestrictedAds = existingAds.filter(
+          (slot) =>
+            !allowedAdPlacements.includes(slot.placement) &&
+            !submittedIds.has(slot.id),
+        );
+        nextAds = [...submittedAds, ...retainedRestrictedAds];
+      }
       const visualPages = existing.pages.filter(
         (page) =>
           typeof page.targetType === 'string' &&
@@ -98,15 +140,27 @@ export class WebsiteConfigService {
           (page.draftCanvas !== undefined ||
             page.publishedCanvas !== undefined),
       );
+      let nextSeo: Record<string, unknown> = {
+        ...normalizeTenantSeoSettings(existing.seo),
+      };
+      if (dto.seo !== undefined) {
+        const mergedSeo: Record<string, unknown> = Object.assign(
+          {},
+          normalizeTenantSeoSettings(existing.seo),
+          Object.fromEntries(Object.entries(dto.seo)),
+        );
+        validateTenantSeoSettingsPatch(mergedSeo);
+        nextSeo = { ...normalizeTenantSeoSettings(mergedSeo) };
+      }
       const next = {
-        seo: dto.seo ?? existing.seo,
+        seo: nextSeo,
         menus: dto.menus ?? existing.menus,
         pages:
           dto.pages === undefined
             ? existing.pages
             : [...dto.pages, ...visualPages],
-        ads: dto.ads ?? existing.ads,
-        addons: dto.addons ?? existing.addons,
+        ads: nextAds,
+        addons: existing.addons,
       };
       const result = await tx.query<{
         seo: Record<string, unknown>;
@@ -154,8 +208,95 @@ export class WebsiteConfigService {
         },
         tx,
       );
-      return stored;
+      return { ...stored, allowedAdPlacements };
     });
+  }
+
+  async getAdReport(tenantId: string, days: number) {
+    if (![7, 30, 90].includes(days)) {
+      throw new BadRequestException('Report period must be 7, 30, or 90 days.');
+    }
+    return this.database.withTenantTransaction(tenantId, async (tx) => {
+      const entitlement = await tx.query<{ analyticsLevel: string }>({
+        text: `SELECT p."analyticsLevel"
+          FROM "TenantSubscription" s
+          JOIN "Plan" p ON p.id = s."planId"
+          WHERE s."tenantId" = $1
+            AND (
+              (s.status IN ('ACTIVE', 'TRIAL') AND s."currentPeriodEnd" > NOW())
+              OR (s.status = 'PAST_DUE' AND s."gracePeriodEndsAt" > NOW())
+            )
+          ORDER BY s."createdAt" DESC LIMIT 1`,
+        values: [tenantId],
+      });
+      const analyticsLevel = entitlement.rows[0]?.analyticsLevel;
+      if (!analyticsLevel) {
+        throw new ForbiddenException(
+          'An active subscription is required to view analytics.',
+        );
+      }
+      const result = await tx.query<{
+        slotId: string;
+        placement: string;
+        impressions: number;
+        clicks: number;
+      }>({
+        text: `SELECT "slotId", placement,
+            COUNT(*) FILTER (WHERE "eventType" = 'IMPRESSION')::int AS impressions,
+            COUNT(*) FILTER (WHERE "eventType" = 'CLICK')::int AS clicks
+          FROM "TenantAdEvent"
+          WHERE "tenantId" = $1 AND "createdAt" >= NOW() - ($2 * INTERVAL '1 day')
+          GROUP BY "slotId", placement
+          ORDER BY impressions DESC, clicks DESC`,
+        values: [tenantId, days],
+      });
+      const slots = result.rows.map((row) => ({
+        ...row,
+        ctr:
+          row.impressions > 0
+            ? Number(((row.clicks / row.impressions) * 100).toFixed(2))
+            : 0,
+      }));
+      const impressions = slots.reduce((total, row) => total + row.impressions, 0);
+      const clicks = slots.reduce((total, row) => total + row.clicks, 0);
+      return {
+        days,
+        impressions,
+        clicks,
+        ctr: impressions > 0 ? Number(((clicks / impressions) * 100).toFixed(2)) : 0,
+        slots: analyticsLevel === 'ADVANCED' ? slots : [],
+      };
+    });
+  }
+
+  private async assertPageBuilderAccess(
+    tx: PoolClient,
+    tenantId: string,
+    targetType: string,
+  ): Promise<void> {
+    const result = await tx.query<{ pageBuilderLevel: string }>({
+      text: `SELECT p."pageBuilderLevel"
+        FROM "TenantSubscription" s
+        JOIN "Plan" p ON p.id = s."planId"
+        WHERE s."tenantId" = $1
+          AND (
+            (s.status IN ('ACTIVE', 'TRIAL') AND s."currentPeriodEnd" > NOW())
+            OR (s.status = 'PAST_DUE' AND s."gracePeriodEndsAt" > NOW())
+          )
+        ORDER BY s."createdAt" DESC LIMIT 1`,
+      values: [tenantId],
+    });
+    const level = result.rows[0]?.pageBuilderLevel;
+    if (!level) {
+      throw new ForbiddenException(
+        'An active subscription is required to use the page builder.',
+      );
+    }
+    if (level === 'BASIC' && targetType !== 'homepage') {
+      throw new ForbiddenException(
+        'This page type requires the Advanced page builder plan feature.',
+      );
+    }
   }
 
   private assertVisualTarget(
@@ -208,6 +349,7 @@ export class WebsiteConfigService {
       draftCanvas as unknown as PageBuilderCanvasConfig,
     ) as unknown as Record<string, unknown>;
     return this.database.withTenantTransaction(tenantId, async (tx) => {
+      await this.assertPageBuilderAccess(tx, tenantId, targetType);
       const pages = await this.getLockedVisualPages(tx, tenantId);
       const index = pages.findIndex(
         (page) =>
@@ -287,6 +429,7 @@ export class WebsiteConfigService {
       draftCanvas as unknown as PageBuilderCanvasConfig,
     ) as unknown as Record<string, unknown>;
     return this.database.withTenantTransaction(tenantId, async (tx) => {
+      await this.assertPageBuilderAccess(tx, tenantId, targetType);
       const pages = await this.getLockedVisualPages(tx, tenantId);
       const index = pages.findIndex(
         (page) =>
@@ -359,6 +502,7 @@ export class WebsiteConfigService {
   ) {
     this.assertVisualTarget(targetType, targetId);
     return this.database.withTenantTransaction(tenantId, async (tx) => {
+      await this.assertPageBuilderAccess(tx, tenantId, targetType);
       const result = await tx.query({
         text: `SELECT "id", "targetType", "targetId", title,
           "publishedCanvas", "publishedAt"
@@ -396,6 +540,11 @@ export class WebsiteConfigService {
         throw new NotFoundException('Visual page revision not found.');
       }
       this.assertVisualTarget(revision.targetType, revision.targetId);
+      await this.assertPageBuilderAccess(
+        tx,
+        tenantId,
+        revision.targetType,
+      );
       const sanitizedCanvas = validateAndSanitizeCanvas(
         revision.publishedCanvas as unknown as PageBuilderCanvasConfig,
       ) as unknown as Record<string, unknown>;

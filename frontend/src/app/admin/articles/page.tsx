@@ -21,13 +21,20 @@ interface ArticleRow {
   title: string;
   slug: string;
   summary: string | null;
-  status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+  status:
+    | "DRAFT"
+    | "IN_REVIEW"
+    | "APPROVED"
+    | "SCHEDULED"
+    | "PUBLISHED"
+    | "ARCHIVED";
   publishedAt: string | null;
   updatedAt: string;
   seoTitle: string | null;
   metaDescription: string | null;
   focusKeyword: string | null;
   author?: { name: string | null; email: string } | null;
+  authors?: Array<{ id: string; name: string | null }>;
   categories: Array<{
     id: string;
     name: string;
@@ -110,6 +117,9 @@ export default function TenantAdminArticlesPage() {
   const counts = useMemo(
     () => ({
       ALL: articles.length,
+      IN_REVIEW: articles.filter((article) => article.status === "IN_REVIEW").length,
+      APPROVED: articles.filter((article) => article.status === "APPROVED").length,
+      SCHEDULED: articles.filter((article) => article.status === "SCHEDULED").length,
       PUBLISHED: articles.filter((article) => article.status === "PUBLISHED")
         .length,
       DRAFT: articles.filter((article) => article.status === "DRAFT").length,
@@ -147,7 +157,7 @@ export default function TenantAdminArticlesPage() {
 
   async function runAction(
     article: ArticleRow,
-    action: "publish" | "unpublish" | "delete",
+    action: "publish" | "unpublish" | "delete" | "review" | "approve" | "reject" | "cancel-schedule",
   ) {
     if (
       action === "delete" &&
@@ -165,8 +175,10 @@ export default function TenantAdminArticlesPage() {
           token,
         });
       } else {
-        await apiFetch(`/v1/admin/articles/${article.id}/${action}`, {
-          method: "POST",
+        const cancelSchedule = action === "cancel-schedule";
+        const actionPath = cancelSchedule ? "schedule" : action;
+        await apiFetch(`/v1/admin/articles/${article.id}/${actionPath}`, {
+          method: cancelSchedule ? "DELETE" : "POST",
           token,
         });
       }
@@ -184,6 +196,9 @@ export default function TenantAdminArticlesPage() {
 
   const tabs: Array<{ id: StatusFilter; label: string }> = [
     { id: "ALL", label: "All" },
+    { id: "IN_REVIEW", label: "In review" },
+    { id: "APPROVED", label: "Approved" },
+    { id: "SCHEDULED", label: "Scheduled" },
     { id: "PUBLISHED", label: "Published" },
     { id: "DRAFT", label: "Drafts" },
     { id: "ARCHIVED", label: "Archived" },
@@ -348,11 +363,7 @@ export default function TenantAdminArticlesPage() {
                         {article.title || "Untitled"}
                       </Link>
                       <div className="mt-1 text-xs text-slate-500">
-                        {article.status === "PUBLISHED"
-                          ? "Published"
-                          : article.status === "DRAFT"
-                            ? "Draft"
-                            : "Archived"}
+                        {article.status.replace(/_/g, " ")}
                       </div>
                       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
                         <Link
@@ -381,7 +392,35 @@ export default function TenantAdminArticlesPage() {
                               Unpublish
                             </button>
                           </>
-                        ) : (
+                        ) : article.status === "DRAFT" ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void runAction(article, "review")}
+                            className="text-[#2271b1] hover:underline"
+                          >
+                            Submit for review
+                          </button>
+                        ) : article.status === "IN_REVIEW" ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void runAction(article, "approve")}
+                              className="text-[#2271b1] hover:underline"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void runAction(article, "reject")}
+                              className="text-[#2271b1] hover:underline"
+                            >
+                              Return to draft
+                            </button>
+                          </>
+                        ) : article.status === "APPROVED" ? (
                           <button
                             type="button"
                             disabled={busy}
@@ -390,7 +429,16 @@ export default function TenantAdminArticlesPage() {
                           >
                             Publish
                           </button>
-                        )}
+                        ) : article.status === "SCHEDULED" ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void runAction(article, "cancel-schedule")}
+                            className="text-[#2271b1] hover:underline"
+                          >
+                            Cancel schedule
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           disabled={busy}
@@ -403,7 +451,9 @@ export default function TenantAdminArticlesPage() {
                       </div>
                     </td>
                     <td className="px-3 py-4 text-[#2271b1]">
-                      {article.author?.name || article.author?.email || "—"}
+                      {article.authors?.length
+                        ? article.authors.map((author) => author.name).filter(Boolean).join(", ")
+                        : article.author?.name || article.author?.email || "—"}
                     </td>
                     <td className="px-3 py-4">
                       {article.categories?.length

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { PublicArticleItem, PublicTenantInfo } from "@/lib/public-site";
@@ -21,6 +21,10 @@ import {
 import { getPublicSiteCopy } from "@/lib/public-site-copy";
 import { getWidgetRegistryEntry } from "@/components/page-builder/widget-registry";
 import { NEWS_THEME_TEMPLATES } from "@/lib/homepage-layout";
+import {
+  TenantAdPlacements,
+  type PublicAdSlot,
+} from "./tenant-ad";
 
 function groupStoriesByCategory(stories: TenantNewsStory[]) {
   const groups = new Map<
@@ -48,6 +52,7 @@ export function DemoNewsHomepage({
   searchQuery = "",
   searchResultCount,
   usePublishedCanvas = true,
+  adSlots = [],
 }: {
   tenant?: PublicTenantInfo;
   homepageLayout?: HomepageLayoutConfig;
@@ -57,6 +62,7 @@ export function DemoNewsHomepage({
   searchQuery?: string;
   searchResultCount?: number;
   usePublishedCanvas?: boolean;
+  adSlots?: PublicAdSlot[];
 }) {
   const locale = homepageLayout.locale;
   const copy = getPublicSiteCopy(locale);
@@ -137,11 +143,13 @@ export function DemoNewsHomepage({
         navigationItems={menuItems}
         breakingStories={breakingStories}
         searchQuery={searchQuery}
+        adSlots={adSlots}
         showBreakingTicker={
           breakingStories.length > 0 &&
           enabledWidgets.some((widget) => widget.type === "headline-ticker")
         }
       />
+      <TenantAdPlacements ads={adSlots} placement="homepage-banner" />
 
       {searchQuery ? (
         <section className="news-search-results news-shell" aria-live="polite">
@@ -208,6 +216,7 @@ export function DemoNewsHomepage({
                       <NewsStoryImage
                         className="news-featured-image"
                         src={featuredStory.image}
+                        priority
                       />
                       <div className="news-featured-shade" />
                     </>
@@ -324,16 +333,25 @@ export function DemoNewsHomepage({
                       <div className="news-category-group" key={categoryId}>
                         <h3 className="news-section-title">{group.category}</h3>
                         <div className="news-latest-grid">
-                          {group.stories.map((story) => (
-                            <article className="news-latest-card" key={story.href}>
-                              <a href={story.href}>
-                                <NewsStoryImage
-                                  src={story.image}
-                                  className="news-latest-image"
+                          {group.stories.map((story, storyIndex) => (
+                            <Fragment key={story.href}>
+                              <article className="news-latest-card">
+                                <a href={story.href}>
+                                  <NewsStoryImage
+                                    src={story.image}
+                                    className="news-latest-image"
+                                  />
+                                  <h3>{story.title}</h3>
+                                </a>
+                              </article>
+                              {categoryId === latestCategoryGroups[0]?.[0] &&
+                              storyIndex === 0 ? (
+                                <TenantAdPlacements
+                                  ads={adSlots}
+                                  placement="between-articles"
                                 />
-                                <h3>{story.title}</h3>
-                              </a>
-                            </article>
+                              ) : null}
+                            </Fragment>
                           ))}
                         </div>
                       </div>
@@ -344,21 +362,24 @@ export function DemoNewsHomepage({
                     </p>
                   )}
                 </div>
-                {trendingStories.length ? (
-                  <aside className="news-trending" aria-label="ట్రెండింగ్ వార్తలు">
-                    <div className="news-trending-heading">
-                      <h2>ట్రెండింగ్ వార్తలు</h2>
-                      <Link href="/#latest">More News</Link>
-                    </div>
-                    <ol>
-                      {trendingStories.map((story) => (
-                        <li key={story.href}>
-                          <a href={story.href}>{story.title}</a>
-                        </li>
-                      ))}
-                    </ol>
-                  </aside>
-                ) : null}
+                <div className="news-latest-side">
+                  {trendingStories.length ? (
+                    <aside className="news-trending" aria-label="ట్రెండింగ్ వార్తలు">
+                      <div className="news-trending-heading">
+                        <h2>ట్రెండింగ్ వార్తలు</h2>
+                        <Link href="/#latest">More News</Link>
+                      </div>
+                      <ol>
+                        {trendingStories.map((story) => (
+                          <li key={story.href}>
+                            <a href={story.href}>{story.title}</a>
+                          </li>
+                        ))}
+                      </ol>
+                    </aside>
+                  ) : null}
+                  <TenantAdPlacements ads={adSlots} placement="sidebar" />
+                </div>
               </div>
             </section>
           );
@@ -409,12 +430,19 @@ export function DemoNewsHomepage({
         );
         })
         : null}
+      {canvas?.rows.length || !latestCategoryGroups.length ? (
+        <>
+          <TenantAdPlacements ads={adSlots} placement="sidebar" />
+          <TenantAdPlacements ads={adSlots} placement="between-articles" />
+        </>
+      ) : null}
 
       <NewsPortalFooter
         tenant={footerTenant}
         domain={siteDomain ?? "localhost"}
         sections={menuItems.slice(2)}
         stories={newsStories}
+        adSlots={adSlots}
       />
     </main>
   );

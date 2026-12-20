@@ -87,12 +87,33 @@ interface TenantOnboardingResponse {
   }>;
 }
 
+interface TenantAdPolicy {
+  planAllowedPlacements: string[];
+  tenantAllowedPlacements: string[] | null;
+  effectivePlacements: string[];
+}
+
+const AD_PLACEMENTS = [
+  ["header", "Header"],
+  ["below-navigation", "Below navigation"],
+  ["homepage-banner", "Homepage banner"],
+  ["sidebar", "Sidebar"],
+  ["in-article", "In article"],
+  ["between-articles", "Between articles"],
+  ["footer", "Footer"],
+  ["mobile", "Mobile"],
+] as const;
+
 export default function SuperAdminTenantDetailPage() {
   const params = useParams<{ id: string }>();
   const { getToken } = useAuth();
   const [data, setData] = useState<TenantDetailResponse | null>(null);
   const [onboarding, setOnboarding] =
     useState<TenantOnboardingResponse | null>(null);
+  const [adPolicy, setAdPolicy] = useState<TenantAdPolicy | null>(null);
+  const [adPolicySelection, setAdPolicySelection] = useState<string[]>([]);
+  const [savingAdPolicy, setSavingAdPolicy] = useState(false);
+  const [adPolicyMessage, setAdPolicyMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -101,7 +122,7 @@ export default function SuperAdminTenantDetailPage() {
     async function load() {
       try {
         const token = await getToken();
-        const [res, onboardingRes] = await Promise.all([
+        const [res, onboardingRes, adPolicyRes] = await Promise.all([
           apiFetch<TenantDetailResponse>(
             `/v1/super-admin/tenants/${params.id}`,
             { token },
@@ -110,10 +131,16 @@ export default function SuperAdminTenantDetailPage() {
             `/v1/super-admin/tenants/${params.id}/onboarding`,
             { token },
           ),
+          apiFetch<TenantAdPolicy>(
+            `/v1/super-admin/tenants/${params.id}/ad-policy`,
+            { token },
+          ),
         ]);
         if (!cancelled) {
           setData(res);
           setOnboarding(onboardingRes);
+          setAdPolicy(adPolicyRes);
+          setAdPolicySelection(adPolicyRes.effectivePlacements);
         }
       } catch (err) {
         if (!cancelled) {
@@ -149,6 +176,31 @@ export default function SuperAdminTenantDetailPage() {
   }
 
   const t = data.tenant;
+
+  async function saveAdPolicy() {
+    setSavingAdPolicy(true);
+    setAdPolicyMessage(null);
+    try {
+      const token = await getToken();
+      const updated = await apiFetch<TenantAdPolicy>(
+        `/v1/super-admin/tenants/${params.id}/ad-policy`,
+        {
+          method: "PATCH",
+          token,
+          body: JSON.stringify({ allowedPlacements: adPolicySelection }),
+        },
+      );
+      setAdPolicy(updated);
+      setAdPolicySelection(updated.effectivePlacements);
+      setAdPolicyMessage("Advertisement restrictions saved.");
+    } catch (err) {
+      setAdPolicyMessage(
+        err instanceof Error ? err.message : "Failed to save restrictions.",
+      );
+    } finally {
+      setSavingAdPolicy(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -216,6 +268,62 @@ export default function SuperAdminTenantDetailPage() {
           </CardContent>
         </Card>
       ) : null}
+
+      <Card className="border-blue-100 bg-white dark:border-slate-800 dark:bg-slate-900">
+        <CardHeader>
+          <CardTitle className="text-base">Advertisement restrictions</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Restrict placements below the plan allowance. These settings cannot
+            grant placements the subscription plan does not include.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {AD_PLACEMENTS.map(([id, label]) => {
+              const planAllows =
+                adPolicy?.planAllowedPlacements.includes(id) ?? false;
+              return (
+                <label
+                  key={id}
+                  className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"
+                >
+                  <input
+                    type="checkbox"
+                    disabled={!planAllows}
+                    checked={adPolicySelection.includes(id)}
+                    onChange={(event) =>
+                      setAdPolicySelection((current) =>
+                        event.target.checked
+                          ? [...current, id]
+                          : current.filter((placement) => placement !== id),
+                      )
+                    }
+                  />
+                  {label}
+                  {!planAllows ? (
+                    <span className="ml-auto text-xs text-muted-foreground">
+                      Not in plan
+                    </span>
+                  ) : null}
+                </label>
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-3">
+            <Button
+              onClick={() => void saveAdPolicy()}
+              disabled={savingAdPolicy || !adPolicy}
+            >
+              {savingAdPolicy ? "Saving..." : "Save restrictions"}
+            </Button>
+            {adPolicyMessage ? (
+              <span className="text-sm text-muted-foreground">
+                {adPolicyMessage}
+              </span>
+            ) : null}
+          </div>
+        </CardContent>
+      </Card>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="border-blue-100 bg-white dark:border-slate-800 dark:bg-slate-900">

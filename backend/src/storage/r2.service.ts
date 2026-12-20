@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
@@ -20,6 +21,8 @@ const ALLOWED_UPLOAD_MIME_TYPES = new Set([
   'image/png',
   'image/webp',
   'image/avif',
+  'video/mp4',
+  'video/webm',
   'application/pdf',
 ]);
 
@@ -174,6 +177,51 @@ export class R2Service {
     });
 
     return getSignedUrl(this.client, command, { expiresIn: expiresInSeconds });
+  }
+
+  async verifyUploadedObject(
+    tenantId: string,
+    key: string,
+    expectedSize: number,
+    expectedContentType: string,
+  ): Promise<void> {
+    const ownedKey = this.assertTenantKeyOwnership(tenantId, key);
+    if (!this.client || !this.bucketName) {
+      throw new ServiceUnavailableException(
+        'Cloudflare R2 is not configured for tenant media uploads.',
+      );
+    }
+
+    try {
+      const object = await this.client.send(
+        new HeadObjectCommand({
+          Bucket: this.bucketName,
+          Key: ownedKey,
+        }),
+      );
+      if (
+        object.ContentLength !== expectedSize ||
+        object.ContentType?.toLowerCase() !== expectedContentType.toLowerCase()
+      ) {
+        throw new BadRequestException(
+          'Uploaded media does not match the declared size and content type.',
+        );
+      }
+    } catch (error) {
+      const statusCode =
+        typeof error === 'object' &&
+        error !== null &&
+        '$metadata' in error &&
+        typeof error.$metadata === 'object' &&
+        error.$metadata !== null &&
+        'httpStatusCode' in error.$metadata
+          ? error.$metadata.httpStatusCode
+          : undefined;
+      if (statusCode === 404) {
+        throw new BadRequestException('Uploaded media object was not found.');
+      }
+      throw error;
+    }
   }
 
   async deleteObject(tenantId: string, key: string): Promise<void> {

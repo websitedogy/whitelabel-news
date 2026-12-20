@@ -18,8 +18,14 @@ import type {
   AuthorizedTenantContext,
 } from '../auth/tenant.middleware.js';
 import {
+  CreateArticleCategoryDto,
+  CreateMediaUploadDto,
   CreateDraftArticleDto,
+  RegisterMediaAssetDto,
+  ScheduleArticleDto,
+  UpdateArticleCategoryDto,
   UpdateDraftArticleDto,
+  UpdateMediaAssetDto,
 } from './editor.dto.js';
 import { EditorService } from './editor.service.js';
 
@@ -58,6 +64,17 @@ export class EditorController {
       throw new ForbiddenException('Authorized tenant context required.');
     }
     return this.editorService.getArticle(tenant.id, id);
+  }
+
+  @RequirePermissions('editors.view')
+  @Get('team')
+  getEditorialTeam(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.getEditorialTeam(tenant.id);
   }
 
   @RequirePermissions('articles.create')
@@ -168,6 +185,74 @@ export class EditorController {
       auth.userId,
       id,
       'PUBLISH',
+      tenant.role === 'OWNER' || tenant.role === 'ADMIN',
+    );
+  }
+
+  @RequirePermissions('articles.schedule')
+  @Post('articles/:id/schedule')
+  scheduleArticle(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('id') id: string,
+    @Body() dto: ScheduleArticleDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.scheduleArticle(
+      tenant.id,
+      auth.userId,
+      id,
+      dto.scheduledAt,
+    );
+  }
+
+  @RequirePermissions('articles.schedule')
+  @Delete('articles/:id/schedule')
+  cancelArticleSchedule(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('id') id: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.cancelArticleSchedule(
+      tenant.id,
+      auth.userId,
+      id,
+    );
+  }
+
+  @RequirePermissions('articles.view')
+  @Get('articles/:id/revisions')
+  listArticleRevisions(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @Param('id') id: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.listArticleRevisions(tenant.id, id);
+  }
+
+  @RequirePermissions('articles.edit_all')
+  @Post('articles/:id/revisions/:revisionId/restore')
+  restoreArticleRevision(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Param('id') id: string,
+    @Param('revisionId') revisionId: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.restoreArticleRevision(
+      tenant.id,
+      auth.userId,
+      id,
+      revisionId,
     );
   }
 
@@ -190,7 +275,59 @@ export class EditorController {
     if (!tenant || tenant.isPublicCandidate) {
       throw new ForbiddenException('Authorized tenant context required.');
     }
-    return { tenantId: tenant.id, items: [] };
+    return this.editorService
+      .listMediaAssets(tenant.id)
+      .then((items) => ({ tenantId: tenant.id, items }));
+  }
+
+  @RequirePermissions('media.upload')
+  @Post('media/upload-url')
+  createMediaUploadUrl(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @Body() dto: CreateMediaUploadDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.createMediaUploadUrl(tenant.id, dto);
+  }
+
+  @RequirePermissions('media.upload')
+  @Post('media')
+  registerMediaAsset(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @CurrentAuth() auth: AuthContext | undefined,
+    @Body() dto: RegisterMediaAssetDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate || !auth) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.registerMediaAsset(tenant.id, auth.userId, dto);
+  }
+
+  @RequirePermissions('media.edit')
+  @Patch('media/:id')
+  updateMediaAsset(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @Param('id') id: string,
+    @Body() dto: UpdateMediaAssetDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.updateMediaAsset(tenant.id, id, dto);
+  }
+
+  @RequirePermissions('media.delete')
+  @Delete('media/:id')
+  deleteMediaAsset(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @Param('id') id: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.deleteMediaAsset(tenant.id, id);
   }
 
   @RequirePermissions('categories.view')
@@ -199,7 +336,44 @@ export class EditorController {
     if (!tenant || tenant.isPublicCandidate) {
       throw new ForbiddenException('Authorized tenant context required.');
     }
-    return { tenantId: tenant.id, items: [] };
+    return this.editorService.listCategories(tenant.id);
+  }
+
+  @RequirePermissions('categories.create')
+  @Post('categories')
+  createCategory(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @Body() dto: CreateArticleCategoryDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.createCategory(tenant.id, dto);
+  }
+
+  @RequirePermissions('categories.edit')
+  @Patch('categories/:id')
+  updateCategory(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @Param('id') id: string,
+    @Body() dto: UpdateArticleCategoryDto,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.updateCategory(tenant.id, id, dto);
+  }
+
+  @RequirePermissions('categories.delete')
+  @Delete('categories/:id')
+  deleteCategory(
+    @CurrentTenant() tenant: AuthorizedTenantContext | undefined,
+    @Param('id') id: string,
+  ) {
+    if (!tenant || tenant.isPublicCandidate) {
+      throw new ForbiddenException('Authorized tenant context required.');
+    }
+    return this.editorService.deleteCategory(tenant.id, id);
   }
 
   @RequirePermissions('seo.view')

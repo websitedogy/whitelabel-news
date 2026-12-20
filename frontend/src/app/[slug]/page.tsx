@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PublicPageCanvas } from "@/components/page-builder/public-page-canvas";
 import { NewsPortalFooter } from "@/components/public-site/news-portal-footer";
@@ -22,6 +23,77 @@ interface TenantVisualPage {
   publishedCanvas?: PageBuilderCanvasConfig;
 }
 
+function findPublishedVisualPage(
+  site: PublicSiteResponse,
+  slug: string,
+): TenantVisualPage | undefined {
+  const pages = (
+    Array.isArray(site.websiteConfig?.pages)
+      ? site.websiteConfig.pages
+      : []
+  ) as unknown as TenantVisualPage[];
+  return pages.find(
+    (item) =>
+      item.status === "PUBLISHED" &&
+      (item.targetType === "static" ||
+        item.targetType === "contact" ||
+        item.targetType === "about") &&
+      (item.targetId === slug || item.slug === slug),
+  );
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { hostname, protocol, isPlatform } = await resolveTenantRequestHost();
+  if (isPlatform) return {};
+  const { slug } = await params;
+  const site = await fetchPublicTenantEndpoint<PublicSiteResponse>(
+    "/v1/public/site",
+    hostname,
+    protocol,
+  );
+  const page = findPublishedVisualPage(site, slug);
+  if (!page) return {};
+  const canonicalBaseUrl =
+    site.tenant.canonicalBaseUrl ?? `${protocol}://${hostname}`;
+  const canonicalUrl = `${canonicalBaseUrl}/${encodeURIComponent(slug)}`;
+  const description =
+    page.content?.replace(/\s+/g, " ").trim().slice(0, 160) ||
+    (typeof site.websiteConfig?.seo.description === "string"
+      ? site.websiteConfig.seo.description
+      : undefined);
+  const image =
+    typeof site.websiteConfig?.seo.socialImageUrl === "string"
+      ? site.websiteConfig.seo.socialImageUrl
+      : undefined;
+  return {
+    title: page.title,
+    description,
+    alternates: { canonical: canonicalUrl },
+    robots:
+      site.websiteConfig?.seo.robots === "noindex,nofollow"
+        ? { index: false, follow: false }
+        : { index: true, follow: true },
+    openGraph: {
+      type: "website",
+      title: page.title,
+      description,
+      url: canonicalUrl,
+      siteName: site.tenant.name,
+      images: image ? [image] : undefined,
+    },
+    twitter: {
+      card: image ? "summary_large_image" : "summary",
+      title: page.title,
+      description,
+      images: image ? [image] : undefined,
+    },
+  };
+}
+
 export default async function PublicTenantVisualPage({
   params,
 }: {
@@ -35,19 +107,7 @@ export default async function PublicTenantVisualPage({
     hostname,
     protocol,
   );
-  const pages = (
-    Array.isArray(site.websiteConfig?.pages)
-      ? site.websiteConfig.pages
-      : []
-  ) as unknown as TenantVisualPage[];
-  const page = pages.find(
-    (item) =>
-      item.status === "PUBLISHED" &&
-      (item.targetType === "static" ||
-        item.targetType === "contact" ||
-        item.targetType === "about") &&
-      (item.targetId === slug || item.slug === slug),
-  );
+  const page = findPublishedVisualPage(site, slug);
   if (!page) notFound();
 
   const newsStories = buildTenantNewsStories(site.articles, site.tenant.locale);
@@ -62,6 +122,7 @@ export default async function PublicTenantVisualPage({
         tenant={site.tenant}
         navigationItems={navigationItems}
         breakingStories={newsStories.slice(0, 3).map((story) => story.title)}
+        adSlots={site.websiteConfig?.ads ?? []}
       />
       <div className="news-shell py-8">
         <h1 className="mb-6 text-3xl font-bold">{page.title}</h1>
@@ -79,6 +140,7 @@ export default async function PublicTenantVisualPage({
         domain={hostname}
         sections={[]}
         stories={newsStories}
+        adSlots={site.websiteConfig?.ads ?? []}
       />
     </main>
   );

@@ -33,9 +33,50 @@ export async function generateMetadata(): Promise<Metadata> {
 
   const site = await getTenantSite(hostname, protocol);
   const copy = getPublicSiteCopy(site.homepageLayout.locale);
+  const seo = site.websiteConfig?.seo ?? {};
+  const canonicalBaseUrl =
+    site.tenant.canonicalBaseUrl ?? `${protocol}://${hostname}`;
+  const title =
+    typeof seo.title === "string" && seo.title
+      ? seo.title
+      : site.tenant.name;
+  const description =
+    typeof seo.description === "string" && seo.description
+      ? seo.description
+      : `${site.tenant.name} — ${copy.tagline}`;
+  const socialImageUrl =
+    typeof seo.socialImageUrl === "string" && seo.socialImageUrl
+      ? seo.socialImageUrl
+      : undefined;
   return {
-    title: site.tenant.name,
-    description: `${site.tenant.name} — ${copy.tagline}`,
+    title,
+    description,
+    alternates: {
+      canonical: `${canonicalBaseUrl}/`,
+      types: { "application/rss+xml": `${canonicalBaseUrl}/rss.xml` },
+    },
+    robots:
+      seo.robots === "noindex,nofollow"
+        ? { index: false, follow: false }
+        : { index: true, follow: true },
+    openGraph: {
+      type: "website",
+      title,
+      description,
+      url: `${canonicalBaseUrl}/`,
+      siteName: site.tenant.name,
+      images: socialImageUrl ? [socialImageUrl] : undefined,
+    },
+    twitter: {
+      card: socialImageUrl ? "summary_large_image" : "summary",
+      title,
+      description,
+      images: socialImageUrl ? [socialImageUrl] : undefined,
+      site:
+        typeof seo.twitterHandle === "string" && seo.twitterHandle
+          ? `@${seo.twitterHandle.replace(/^@/, "")}`
+          : undefined,
+    },
   };
 }
 
@@ -165,6 +206,7 @@ export default async function Home({
         tenant={site.tenant}
         homepageLayout={homepageLayout}
         articles={visibleArticles}
+        adSlots={site.websiteConfig?.ads ?? []}
         navigationItems={navigationItems}
         siteDomain={hostname}
         searchQuery={searchQuery}

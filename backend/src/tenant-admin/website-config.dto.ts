@@ -6,12 +6,58 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  Matches,
+  IsBoolean,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
+
+export class UpdateSeoSettingsDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(70)
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
+  description?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  socialImageUrl?: string;
+
+  @IsOptional()
+  @IsIn(['index,follow', 'noindex,nofollow'])
+  robots?: 'index,follow' | 'noindex,nofollow';
+
+  @IsOptional()
+  @IsBoolean()
+  sitemapEnabled?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  @Matches(/^@?[A-Za-z0-9_]{1,15}$/)
+  twitterHandle?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  newsSitemapEnabled?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  newsPublicationName?: string;
+}
 
 export class UpdateWebsiteConfigDto {
   @IsOptional()
   @IsObject()
-  seo?: Record<string, unknown>;
+  @ValidateNested()
+  @Type(() => UpdateSeoSettingsDto)
+  seo?: UpdateSeoSettingsDto;
 
   @IsOptional()
   @IsArray()
@@ -27,11 +73,6 @@ export class UpdateWebsiteConfigDto {
   @IsArray()
   @ArrayMaxSize(100)
   ads?: Record<string, unknown>[];
-
-  @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(50)
-  addons?: Record<string, unknown>[];
 }
 
 export class VisualPagePayloadDto {

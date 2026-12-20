@@ -28,10 +28,22 @@ interface PlanRow {
   maxStorageMb: number;
   maxArticles: number | null;
   mediaUploadLimitMb: number;
+  customDomainSupport: boolean;
+  pageBuilderLevel: "BASIC" | "ADVANCED";
+  analyticsLevel: "BASIC" | "ADVANCED";
+  customBrandingEnabled: boolean;
   features: string[];
+  allowedAddonIds?: string[];
   allowedThemeIds?: string[];
+  allowedAdPlacements?: string[];
   status: "ACTIVE" | "INACTIVE";
   _count: { subscriptions: number };
+}
+
+interface AddonOption {
+  id: string;
+  name: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
 }
 
 interface SubscriberInfo {
@@ -44,6 +56,7 @@ interface SubscriberInfo {
 export default function SuperAdminPlansPage() {
   const { getToken } = useAuth();
   const [plans, setPlans] = useState<PlanRow[]>([]);
+  const [availableAddons, setAvailableAddons] = useState<AddonOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,10 +71,20 @@ export default function SuperAdminPlansPage() {
   const [maxStorageMb, setMaxStorageMb] = useState("20480");
   const [maxArticles, setMaxArticles] = useState("5000");
   const [mediaUploadLimitMb, setMediaUploadLimitMb] = useState("25");
+  const [customDomainSupport, setCustomDomainSupport] = useState(false);
+  const [pageBuilderLevel, setPageBuilderLevel] = useState<
+    "BASIC" | "ADVANCED"
+  >("BASIC");
+  const [analyticsLevel, setAnalyticsLevel] = useState<"BASIC" | "ADVANCED">(
+    "BASIC",
+  );
+  const [customBrandingEnabled, setCustomBrandingEnabled] = useState(false);
   const [featuresText, setFeaturesText] = useState(
     "Custom domain, Editorial review, Priority support",
   );
+  const [allowedAddonIds, setAllowedAddonIds] = useState<string[]>([]);
   const [allowedThemeIds, setAllowedThemeIds] = useState<string[]>(["modern"]);
+  const [allowedAdPlacements, setAllowedAdPlacements] = useState<string[]>([]);
 
   const [editingPlan, setEditingPlan] = useState<PlanRow | null>(null);
   const [subscribersModal, setSubscribersModal] = useState<{
@@ -73,8 +96,12 @@ export default function SuperAdminPlansPage() {
     setLoading(true);
     try {
       const token = await getToken();
-      const rows = await apiFetch<PlanRow[]>("/v1/super-admin/plans", { token });
+      const [rows, addons] = await Promise.all([
+        apiFetch<PlanRow[]>("/v1/super-admin/plans", { token }),
+        apiFetch<AddonOption[]>("/v1/super-admin/addons", { token }),
+      ]);
       setPlans(rows);
+      setAvailableAddons(addons);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load plans.");
     } finally {
@@ -111,8 +138,14 @@ export default function SuperAdminPlansPage() {
             maxStorageMb: Number(maxStorageMb),
             maxArticles: maxArticles.trim() ? Number(maxArticles) : null,
             mediaUploadLimitMb: Number(mediaUploadLimitMb),
+            customDomainSupport,
+            pageBuilderLevel,
+            analyticsLevel,
+            customBrandingEnabled,
             features,
+            allowedAddonIds,
             allowedThemeIds,
+            allowedAdPlacements,
           }),
         });
         setSuccess(`Plan "${name.trim()}" updated.`);
@@ -131,8 +164,14 @@ export default function SuperAdminPlansPage() {
             maxStorageMb: Number(maxStorageMb),
             maxArticles: maxArticles.trim() ? Number(maxArticles) : null,
             mediaUploadLimitMb: Number(mediaUploadLimitMb),
+            customDomainSupport,
+            pageBuilderLevel,
+            analyticsLevel,
+            customBrandingEnabled,
             features,
+            allowedAddonIds,
             allowedThemeIds,
+            allowedAdPlacements,
           }),
         });
         setSuccess(`Plan "${name.trim()}" created.`);
@@ -141,6 +180,12 @@ export default function SuperAdminPlansPage() {
       setSlug("");
       setDescription("");
       setAllowedThemeIds(["modern"]);
+      setAllowedAddonIds([]);
+      setAllowedAdPlacements([]);
+      setCustomDomainSupport(false);
+      setPageBuilderLevel("BASIC");
+      setAnalyticsLevel("BASIC");
+      setCustomBrandingEnabled(false);
       await loadPlans();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save plan.");
@@ -160,8 +205,18 @@ export default function SuperAdminPlansPage() {
     setMaxStorageMb(String(p.maxStorageMb));
     setMaxArticles(p.maxArticles ? String(p.maxArticles) : "");
     setMediaUploadLimitMb(String(p.mediaUploadLimitMb));
+    setCustomDomainSupport(p.customDomainSupport);
+    setPageBuilderLevel(p.pageBuilderLevel);
+    setAnalyticsLevel(p.analyticsLevel);
+    setCustomBrandingEnabled(p.customBrandingEnabled);
     setFeaturesText(p.features.join(", "));
+    setAllowedAddonIds(
+      (p.allowedAddonIds ?? []).filter((id) =>
+        availableAddons.some((addon) => addon.id === id && addon.status === "APPROVED"),
+      ),
+    );
     setAllowedThemeIds(p.allowedThemeIds ?? ["modern"]);
+    setAllowedAdPlacements(p.allowedAdPlacements ?? []);
   }
 
   async function handleToggleStatus(p: PlanRow) {
@@ -315,6 +370,56 @@ export default function SuperAdminPlansPage() {
                 required
               />
             </div>
+            <label className="flex items-center gap-2 self-end pb-2 text-sm">
+              <input
+                type="checkbox"
+                checked={customDomainSupport}
+                onChange={(event) =>
+                  setCustomDomainSupport(event.target.checked)
+                }
+              />
+              Custom domain support
+            </label>
+            <label className="space-y-1.5 text-sm">
+              <span className="block">Page builder</span>
+              <select
+                value={pageBuilderLevel}
+                onChange={(event) =>
+                  setPageBuilderLevel(
+                    event.target.value as "BASIC" | "ADVANCED",
+                  )
+                }
+                className="w-full rounded-md border bg-background px-3 py-2"
+              >
+                <option value="BASIC">Basic</option>
+                <option value="ADVANCED">Advanced</option>
+              </select>
+            </label>
+            <label className="space-y-1.5 text-sm">
+              <span className="block">Analytics</span>
+              <select
+                value={analyticsLevel}
+                onChange={(event) =>
+                  setAnalyticsLevel(
+                    event.target.value as "BASIC" | "ADVANCED",
+                  )
+                }
+                className="w-full rounded-md border bg-background px-3 py-2"
+              >
+                <option value="BASIC">Basic</option>
+                <option value="ADVANCED">Advanced</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 self-end pb-2 text-sm">
+              <input
+                type="checkbox"
+                checked={customBrandingEnabled}
+                onChange={(event) =>
+                  setCustomBrandingEnabled(event.target.checked)
+                }
+              />
+              Custom branding
+            </label>
             <div className="space-y-1.5 sm:col-span-2">
               <Label>Description</Label>
               <Input
@@ -330,6 +435,35 @@ export default function SuperAdminPlansPage() {
                 onChange={(e) => setFeaturesText(e.target.value)}
               />
             </div>
+            <fieldset className="space-y-2 sm:col-span-3">
+              <Label>Approved addons available on this plan</Label>
+              <div className="grid gap-2 md:grid-cols-3">
+                {availableAddons.map((addon) => (
+                  <label
+                    key={addon.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm"
+                  >
+                    <span>{addon.name}</span>
+                    <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                      {addon.status}
+                      <input
+                        type="checkbox"
+                        checked={allowedAddonIds.includes(addon.id)}
+                        disabled={addon.status !== "APPROVED"}
+                        onChange={(event) =>
+                          setAllowedAddonIds((current) =>
+                            event.target.checked
+                              ? [...current, addon.id]
+                              : current.filter((id) => id !== addon.id),
+                          )
+                        }
+                      />
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {availableAddons.length === 0 ? <p className="text-sm text-muted-foreground">No built-in addons are registered.</p> : null}
+            </fieldset>
             <fieldset className="space-y-2 sm:col-span-3">
               <Label>Allowed themes</Label>
               <div className="grid gap-2 md:grid-cols-3">
@@ -354,6 +488,39 @@ export default function SuperAdminPlansPage() {
                       }
                     />
                     {name}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="space-y-2 sm:col-span-3">
+              <Label>Allowed advertisement placements</Label>
+              <div className="grid gap-2 md:grid-cols-4">
+                {[
+                  ["header", "Header"],
+                  ["below-navigation", "Below navigation"],
+                  ["homepage-banner", "Homepage banner"],
+                  ["sidebar", "Sidebar"],
+                  ["in-article", "In article"],
+                  ["between-articles", "Between articles"],
+                  ["footer", "Footer"],
+                  ["mobile", "Mobile"],
+                ].map(([id, label]) => (
+                  <label
+                    key={id}
+                    className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={allowedAdPlacements.includes(id)}
+                      onChange={(event) =>
+                        setAllowedAdPlacements((current) =>
+                          event.target.checked
+                            ? [...current, id]
+                            : current.filter((placement) => placement !== id),
+                        )
+                      }
+                    />
+                    {label}
                   </label>
                 ))}
               </div>
@@ -442,6 +609,9 @@ export default function SuperAdminPlansPage() {
                     </Badge>
                   ))}
                 </div>
+                <p className="text-muted-foreground">
+                  Ad placements: {p.allowedAdPlacements?.length ?? 0}
+                </p>
                 <div className="flex flex-wrap gap-1.5 pt-2">
                   <Button
                     size="sm"

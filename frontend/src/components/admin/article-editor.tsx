@@ -35,7 +35,9 @@ interface ArticleCategory {
   slug: string;
   parentId: string | null;
   parentName: string | null;
+  grandparentName?: string | null;
   articleCount?: number;
+  regionLevel?: "GENERAL" | "DISTRICT" | "MANDAL" | "VILLAGE";
 }
 
 interface EditableArticle {
@@ -46,7 +48,13 @@ interface EditableArticle {
   subtitle: string | null;
   content: string | null;
   imageUrl: string | null;
-  status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+  status:
+    | "DRAFT"
+    | "IN_REVIEW"
+    | "APPROVED"
+    | "SCHEDULED"
+    | "PUBLISHED"
+    | "ARCHIVED";
   categoryIds: string[];
   tags: string[];
   postType: string;
@@ -54,6 +62,47 @@ interface EditableArticle {
   metaDescription: string | null;
   focusKeyword: string | null;
   isPillarContent: boolean;
+  language: "te" | "en";
+  translationGroupId: string | null;
+  isBreaking: boolean;
+  socialTitle: string | null;
+  socialDescription: string | null;
+  noIndex: boolean;
+  authorIds: string[];
+  relatedArticleIds: string[];
+  assignments: Array<{
+    userId: string;
+    role: "EDITOR" | "REVIEWER";
+  }>;
+  scheduledAt?: string | null;
+}
+
+interface EditorialMember {
+  id: string;
+  name: string | null;
+  role: string;
+}
+
+interface ArticleListItem {
+  id: string;
+  title: string;
+  status: EditableArticle["status"];
+}
+
+interface ArticleRevision {
+  id: string;
+  title: string | null;
+  status: string | null;
+  createdAt: string;
+  createdByName: string | null;
+}
+
+interface MediaAssetOption {
+  id: string;
+  publicUrl: string;
+  fileName: string;
+  contentType: string;
+  altText: string;
 }
 
 type ArticlePayload = {
@@ -70,6 +119,18 @@ type ArticlePayload = {
   metaDescription?: string;
   focusKeyword?: string;
   isPillarContent: boolean;
+  language: "te" | "en";
+  translationGroupId?: string;
+  isBreaking: boolean;
+  socialTitle?: string;
+  socialDescription?: string;
+  noIndex: boolean;
+  authorIds: string[];
+  relatedArticleIds: string[];
+  assignments: Array<{
+    userId: string;
+    role: "EDITOR" | "REVIEWER";
+  }>;
 };
 
 interface FeaturedImageUploadResponse {
@@ -183,6 +244,10 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
   const { getToken } = useAuth();
   const { session } = useWorkspaceContext();
   const [categories, setCategories] = useState<ArticleCategory[]>([]);
+  const [editorialTeam, setEditorialTeam] = useState<EditorialMember[]>([]);
+  const [articleOptions, setArticleOptions] = useState<ArticleListItem[]>([]);
+  const [mediaAssets, setMediaAssets] = useState<MediaAssetOption[]>([]);
+  const [revisions, setRevisions] = useState<ArticleRevision[]>([]);
   const [title, setTitle] = useState("");
   const [slug, setSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
@@ -197,6 +262,17 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
   const [metaDescription, setMetaDescription] = useState("");
   const [focusKeyword, setFocusKeyword] = useState("");
   const [isPillarContent, setIsPillarContent] = useState(false);
+  const [language, setLanguage] = useState<"te" | "en">("te");
+  const [translationGroupId, setTranslationGroupId] = useState("");
+  const [isBreaking, setIsBreaking] = useState(false);
+  const [socialTitle, setSocialTitle] = useState("");
+  const [socialDescription, setSocialDescription] = useState("");
+  const [noIndex, setNoIndex] = useState(false);
+  const [authorIds, setAuthorIds] = useState<string[]>([]);
+  const [relatedArticleIds, setRelatedArticleIds] = useState<string[]>([]);
+  const [reviewerId, setReviewerId] = useState("");
+  const [assignedEditorId, setAssignedEditorId] = useState("");
+  const [scheduledAt, setScheduledAt] = useState("");
   const [status, setStatus] = useState<EditableArticle["status"]>("DRAFT");
   const [loading, setLoading] = useState(Boolean(articleId));
   const [saving, setSaving] = useState(false);
@@ -207,6 +283,8 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
   const [categoryTab, setCategoryTab] = useState<"ALL" | "USED">("ALL");
   const [newCategoryName, setNewCategoryName] = useState("");
   const [newCategoryParentId, setNewCategoryParentId] = useState("");
+  const [newCategoryRegionLevel, setNewCategoryRegionLevel] =
+    useState<ArticleCategory["regionLevel"]>("GENERAL");
   const [showNewCategory, setShowNewCategory] = useState(false);
   const [addingCategory, setAddingCategory] = useState(false);
   const [seoTab, setSeoTab] = useState("General");
@@ -230,8 +308,12 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
     setError(null);
     try {
       const token = await getToken();
-      const [categoryRows, article] = await Promise.all([
+      const [categoryRows, team, articleRows, mediaRows, article] =
+        await Promise.all([
         apiFetch<ArticleCategory[]>("/v1/admin/categories", { token }),
+        apiFetch<EditorialMember[]>("/v1/admin/editorial-team", { token }),
+        apiFetch<ArticleListItem[]>("/v1/admin/articles", { token }),
+        apiFetch<MediaAssetOption[]>("/v1/admin/media", { token }),
         articleId
           ? apiFetch<EditableArticle>(`/v1/admin/articles/${articleId}`, {
               token,
@@ -239,6 +321,9 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
           : Promise.resolve(null),
       ]);
       setCategories(categoryRows);
+      setEditorialTeam(team);
+      setArticleOptions(articleRows);
+      setMediaAssets(mediaRows.filter((asset) => asset.contentType.startsWith("image/")));
       if (article) {
         setTitle(article.title);
         setSlug(article.slug);
@@ -254,14 +339,44 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
         setMetaDescription(article.metaDescription ?? "");
         setFocusKeyword(article.focusKeyword ?? "");
         setIsPillarContent(article.isPillarContent ?? false);
+        setLanguage(article.language ?? "te");
+        setTranslationGroupId(article.translationGroupId ?? "");
+        setIsBreaking(article.isBreaking ?? false);
+        setSocialTitle(article.socialTitle ?? "");
+        setSocialDescription(article.socialDescription ?? "");
+        setNoIndex(article.noIndex ?? false);
+        setAuthorIds(article.authorIds ?? []);
+        setRelatedArticleIds(article.relatedArticleIds ?? []);
+        setReviewerId(
+          article.assignments?.find((assignment) => assignment.role === "REVIEWER")
+            ?.userId ?? "",
+        );
+        setAssignedEditorId(
+          article.assignments?.find((assignment) => assignment.role === "EDITOR")
+            ?.userId ?? "",
+        );
         setStatus(article.status);
+        const scheduledDate = article.scheduledAt
+          ? new Date(article.scheduledAt)
+          : null;
+        setScheduledAt(
+          scheduledDate && Number.isFinite(scheduledDate.getTime())
+            ? new Date(
+                scheduledDate.getTime() -
+                  scheduledDate.getTimezoneOffset() * 60_000,
+              )
+                .toISOString()
+                .slice(0, 16)
+            : "",
+        );
+        const history = await apiFetch<ArticleRevision[]>(
+          `/v1/admin/articles/${articleId}/revisions`,
+          { token },
+        );
+        setRevisions(history);
       }
     } catch (loadError) {
-      setError(
-        loadError instanceof Error
-          ? loadError.message
-          : "Unable to load the article editor.",
-      );
+      setError(loadError instanceof Error ? loadError.message : "Unable to load the article editor.");
     } finally {
       setLoading(false);
     }
@@ -355,18 +470,20 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
         body: JSON.stringify({
           name,
           parentId: newCategoryParentId || null,
+          regionLevel: newCategoryRegionLevel,
         }),
       });
       setCategories((current) =>
         [...current, created].sort((a, b) =>
-          `${a.parentName ?? a.name}/${a.name}`.localeCompare(
-            `${b.parentName ?? b.name}/${b.name}`,
+          `${a.grandparentName ?? a.parentName ?? a.name}/${a.parentName ?? a.name}/${a.name}`.localeCompare(
+            `${b.grandparentName ?? b.parentName ?? b.name}/${b.parentName ?? b.name}/${b.name}`,
           ),
         ),
       );
       setCategoryIds((current) => [...current, created.id]);
       setNewCategoryName("");
       setNewCategoryParentId("");
+      setNewCategoryRegionLevel("GENERAL");
       setShowNewCategory(false);
     } catch (categoryError) {
       setError(
@@ -379,10 +496,16 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
     }
   }
 
-  async function saveArticle(publish: boolean) {
+  async function saveArticle(
+    action: "DRAFT" | "REVIEW" | "PUBLISH" | "SCHEDULE",
+  ): Promise<boolean> {
     if (!title.trim()) {
       setError("Post title is required.");
-      return;
+      return false;
+    }
+    if (action === "SCHEDULE" && !scheduledAt) {
+      setError("Choose a date and time to schedule publication.");
+      return false;
     }
     setSaving(true);
     setError(null);
@@ -408,6 +531,22 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
       metaDescription: metaDescription.trim() || undefined,
       focusKeyword: focusKeyword.trim() || undefined,
       isPillarContent,
+      language,
+      translationGroupId: translationGroupId.trim() || undefined,
+      isBreaking,
+      socialTitle: socialTitle.trim() || undefined,
+      socialDescription: socialDescription.trim() || undefined,
+      noIndex,
+      authorIds,
+      relatedArticleIds,
+      assignments: [
+        ...(assignedEditorId
+          ? [{ userId: assignedEditorId, role: "EDITOR" as const }]
+          : []),
+        ...(reviewerId
+          ? [{ userId: reviewerId, role: "REVIEWER" as const }]
+          : []),
+      ],
     };
 
     try {
@@ -420,34 +559,114 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
           body: JSON.stringify(payload),
         });
       } else {
-        const created = await apiFetch<{ id: string }>("/v1/admin/articles", {
+        const created = await apiFetch<{
+          id: string;
+          translationGroupId: string;
+        }>("/v1/admin/articles", {
           method: "POST",
           token,
-          body: JSON.stringify({ ...payload, publish }),
+          body: JSON.stringify(payload),
         });
         savedArticleId = created.id;
+        setTranslationGroupId(created.translationGroupId);
       }
 
-      if (publish && savedArticleId) {
+      if (action === "REVIEW" && savedArticleId) {
+        await apiFetch(`/v1/admin/articles/${savedArticleId}/review`, {
+          method: "POST",
+          token,
+        });
+        setStatus("IN_REVIEW");
+      } else if (action === "PUBLISH" && savedArticleId) {
         await apiFetch(`/v1/admin/articles/${savedArticleId}/publish`, {
           method: "POST",
           token,
         });
         setStatus("PUBLISHED");
-      } else {
+      } else if (action === "SCHEDULE" && savedArticleId) {
+        await apiFetch(`/v1/admin/articles/${savedArticleId}/schedule`, {
+          method: "POST",
+          token,
+          body: JSON.stringify({
+            scheduledAt: new Date(scheduledAt).toISOString(),
+          }),
+        });
+        setStatus("SCHEDULED");
+      } else if (!articleId) {
         setStatus("DRAFT");
       }
       setNotice(
-        publish
+        action === "PUBLISH"
           ? "Post published to this tenant’s website."
-          : "Draft saved successfully.",
+          : action === "REVIEW"
+            ? "Post submitted for editorial review."
+            : action === "SCHEDULE"
+              ? "Post scheduled for publication."
+              : "Draft saved successfully.",
       );
       if (!articleId && savedArticleId) {
         router.replace(`/admin/articles/${savedArticleId}`);
       }
+      return true;
     } catch (saveError) {
       setError(
         saveError instanceof Error ? saveError.message : "Unable to save post.",
+      );
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function transitionArticle(
+    action: "APPROVE" | "REJECT" | "UNPUBLISH",
+  ) {
+    if (!(await saveArticle("DRAFT")) || !articleId) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const token = await getToken();
+      await apiFetch(`/v1/admin/articles/${articleId}/${action.toLowerCase()}`, {
+        method: "POST",
+        token,
+      });
+      setStatus(action === "UNPUBLISH" || action === "REJECT" ? "DRAFT" : "APPROVED");
+      setNotice(
+        action === "APPROVE"
+          ? "Article approved for publication."
+          : action === "UNPUBLISH"
+            ? "Article unpublished."
+            : "Article returned to draft.",
+      );
+    } catch (transitionError) {
+      setError(
+        transitionError instanceof Error
+          ? transitionError.message
+          : "Unable to update article status.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function cancelArticleSchedule() {
+    if (!articleId) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const token = await getToken();
+      await apiFetch(`/v1/admin/articles/${articleId}/schedule`, {
+        method: "DELETE",
+        token,
+      });
+      setStatus("APPROVED");
+      setScheduledAt("");
+      setNotice("Scheduled publication cancelled.");
+    } catch (cancelError) {
+      setError(
+        cancelError instanceof Error
+          ? cancelError.message
+          : "Unable to cancel scheduled publication.",
       );
     } finally {
       setSaving(false);
@@ -456,7 +675,31 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    await saveArticle(true);
+    await saveArticle("DRAFT");
+  }
+
+  async function restoreRevision(revisionId: string) {
+    if (!articleId) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const token = await getToken();
+      await apiFetch(
+        `/v1/admin/articles/${articleId}/revisions/${revisionId}/restore`,
+        { method: "POST", token },
+      );
+      setNotice("Article revision restored.");
+      await loadData();
+    } catch (restoreError) {
+      setError(
+        restoreError instanceof Error
+          ? restoreError.message
+          : "Unable to restore the revision.",
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
   if (loading) {
@@ -470,7 +713,7 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
 
   const filteredCategories = categories
     .filter((category) =>
-      `${category.parentName ?? ""} ${category.name}`
+      `${category.grandparentName ?? ""} ${category.parentName ?? ""} ${category.name}`
         .toLowerCase()
         .includes(categorySearch.toLowerCase()),
     )
@@ -481,8 +724,8 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
       if (categoryTab === "USED") {
         return (b.articleCount ?? 0) - (a.articleCount ?? 0);
       }
-      return `${a.parentName ?? a.name}/${a.name}`.localeCompare(
-        `${b.parentName ?? b.name}/${b.name}`,
+      return `${a.grandparentName ?? a.parentName ?? a.name}/${a.parentName ?? a.name}/${a.name}`.localeCompare(
+        `${b.grandparentName ?? b.parentName ?? b.name}/${b.parentName ?? b.name}/${b.name}`,
       );
     });
 
@@ -664,9 +907,9 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
                   <option value="">— Select a Category —</option>
                   {categories.map((category) => (
                     <option key={category.id} value={category.id}>
-                      {category.parentName
-                        ? `${category.parentName} › ${category.name}`
-                        : category.name}
+                      {[category.grandparentName, category.parentName, category.name]
+                        .filter(Boolean)
+                        .join(" › ")}
                     </option>
                   ))}
                 </select>
@@ -687,6 +930,122 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
                   Separate tags with commas.
                 </p>
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="article-language">Language</Label>
+                <select
+                  id="article-language"
+                  value={language}
+                  onChange={(event) =>
+                    setLanguage(event.target.value as "te" | "en")
+                  }
+                  className="h-10 w-full rounded-sm border border-[#c3c4c7] bg-white px-3 text-sm"
+                >
+                  <option value="te">Telugu</option>
+                  <option value="en">English</option>
+                </select>
+                <Label htmlFor="translation-group">Translation group ID</Label>
+                <Input
+                  id="translation-group"
+                  value={translationGroupId}
+                  onChange={(event) => setTranslationGroupId(event.target.value)}
+                  maxLength={64}
+                  placeholder="Create a matching Telugu/English article pair"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Contributors</Label>
+                <div className="max-h-32 space-y-1 overflow-y-auto rounded border border-slate-200 p-2">
+                  {editorialTeam.map((member) => (
+                    <label
+                      key={member.id}
+                      className="flex items-center gap-2 text-sm"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={authorIds.includes(member.id)}
+                        onChange={(event) =>
+                          setAuthorIds((current) =>
+                            event.target.checked
+                              ? [...current, member.id]
+                              : current.filter((id) => id !== member.id),
+                          )
+                        }
+                      />
+                      {member.name || "Unnamed member"}
+                      <span className="text-xs text-slate-500">
+                        {member.role.toLowerCase()}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="assigned-editor">Assigned editor</Label>
+                <select
+                  id="assigned-editor"
+                  value={assignedEditorId}
+                  onChange={(event) => setAssignedEditorId(event.target.value)}
+                  className="h-10 w-full rounded-sm border border-[#c3c4c7] bg-white px-3 text-sm"
+                >
+                  <option value="">No editor assigned</option>
+                  {editorialTeam.map((member) => (
+                    <option key={member.id} value={member.id}>
+                      {member.name || member.id}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="article-reviewer">Editorial reviewer</Label>
+                <select
+                  id="article-reviewer"
+                  value={reviewerId}
+                  onChange={(event) => setReviewerId(event.target.value)}
+                  className="h-10 w-full rounded-sm border border-[#c3c4c7] bg-white px-3 text-sm"
+                >
+                  <option value="">No reviewer assigned</option>
+                  {editorialTeam.map((member) => (
+                    <option key={member.id} value={member.id}>
+                      {member.name || member.id}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="related-articles">Related stories</Label>
+                <select
+                  id="related-articles"
+                  multiple
+                  value={relatedArticleIds}
+                  onChange={(event) =>
+                    setRelatedArticleIds(
+                      Array.from(event.currentTarget.selectedOptions, (option) =>
+                        option.value,
+                      ),
+                    )
+                  }
+                  className="min-h-28 w-full rounded-sm border border-[#c3c4c7] bg-white px-3 py-2 text-sm"
+                >
+                  {articleOptions
+                    .filter((article) => article.id !== articleId)
+                    .map((article) => (
+                      <option key={article.id} value={article.id}>
+                        {article.title}
+                      </option>
+                    ))}
+                </select>
+                <p className="text-xs text-slate-500">
+                  Hold Ctrl or Command to select multiple stories.
+                </p>
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={isBreaking}
+                  onChange={(event) => setIsBreaking(event.target.checked)}
+                />
+                Mark as breaking news
+              </label>
             </div>
           </section>
 
@@ -789,16 +1148,46 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
                   </p>
                   {seoTab === "Advanced" ? (
                     <label className="flex items-center gap-2">
-                      <input type="checkbox" defaultChecked />
+                      <input
+                        type="checkbox"
+                        checked={!noIndex}
+                        onChange={(event) => setNoIndex(!event.target.checked)}
+                      />
                       Allow search engines to index this post
                     </label>
                   ) : seoTab === "Schema" ? (
                     <span className="font-medium">NewsArticle</span>
                   ) : (
-                    <p className="text-slate-600">
-                      Social title and description use the SEO title and meta
-                      description.
-                    </p>
+                    <div className="space-y-3">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="social-title">Social title</Label>
+                        <Input
+                          id="social-title"
+                          value={socialTitle}
+                          onChange={(event) =>
+                            setSocialTitle(event.target.value)
+                          }
+                          maxLength={200}
+                          placeholder={seoTitle || title}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="social-description">
+                          Social description
+                        </Label>
+                        <textarea
+                          id="social-description"
+                          value={socialDescription}
+                          onChange={(event) =>
+                            setSocialDescription(event.target.value)
+                          }
+                          maxLength={500}
+                          rows={3}
+                          className="w-full rounded-sm border border-[#c3c4c7] bg-white px-3 py-2 text-sm"
+                          placeholder={metaDescription}
+                        />
+                      </div>
+                    </div>
                   )}
                 </div>
               )}
@@ -852,6 +1241,11 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
                         onChange={() => toggleCategory(category.id)}
                       />
                       <span>
+                        {category.grandparentName ? (
+                          <span className="text-slate-500">
+                            {category.grandparentName} ›{" "}
+                          </span>
+                        ) : null}
                         {category.parentName ? (
                           <span className="text-slate-500">
                             {category.parentName} ›{" "}
@@ -887,19 +1281,50 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
                     id="new-category-parent"
                     aria-label="Parent category for new category"
                     value={newCategoryParentId}
-                    onChange={(event) =>
+                    onChange={(event) => {
                       setNewCategoryParentId(event.target.value)
-                    }
+                      const parent = categories.find(
+                        (category) => category.id === event.target.value,
+                      );
+                      setNewCategoryRegionLevel(
+                        parent?.regionLevel === "DISTRICT"
+                          ? "MANDAL"
+                          : parent?.regionLevel === "MANDAL"
+                            ? "VILLAGE"
+                            : "GENERAL",
+                      );
+                    }}
                     className="h-9 w-full rounded-sm border border-[#c3c4c7] bg-white px-2 text-sm"
                   >
                     <option value="">None — main category</option>
                     {categories
-                      .filter((category) => !category.parentId)
+                      .filter(
+                        (category) =>
+                          category.regionLevel !== "VILLAGE",
+                      )
                       .map((category) => (
                         <option key={category.id} value={category.id}>
                           {category.name}
                         </option>
                       ))}
+                  </select>
+                  <Label htmlFor="new-category-region" className="text-xs">
+                    Regional level
+                  </Label>
+                  <select
+                    id="new-category-region"
+                    value={newCategoryRegionLevel}
+                    onChange={(event) =>
+                      setNewCategoryRegionLevel(
+                        event.target.value as ArticleCategory["regionLevel"],
+                      )
+                    }
+                    className="h-9 w-full rounded-sm border border-[#c3c4c7] bg-white px-2 text-sm"
+                  >
+                    <option value="GENERAL">General category</option>
+                    <option value="DISTRICT">District</option>
+                    <option value="MANDAL">Mandal</option>
+                    <option value="VILLAGE">Village</option>
                   </select>
                   <div className="flex gap-2">
                     <Button
@@ -949,7 +1374,7 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
                   type="button"
                   variant="outline"
                   disabled={saving}
-                  onClick={() => void saveArticle(false)}
+                  onClick={() => void saveArticle("DRAFT")}
                 >
                   Save Draft
                 </Button>
@@ -967,7 +1392,7 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
                 <p>
                   <span className="text-slate-500">Status:</span>{" "}
                   <strong>
-                    {status === "PUBLISHED" ? "Published" : "Draft"}
+                    {status.replace(/_/g, " ")}
                   </strong>
                 </p>
                 <p className="mt-2">
@@ -978,32 +1403,149 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
                   </button>
                 </p>
                 <p className="mt-2">
-                  <span className="text-slate-500">Publish:</span>{" "}
-                  <strong>Immediately</strong>{" "}
-                  <button type="button" className="ml-1 text-[#2271b1]">
-                    Edit
-                  </button>
+                  <span className="text-slate-500">Breaking news:</span>{" "}
+                  <strong>{isBreaking ? "Yes" : "No"}</strong>
                 </p>
-                <label className="mt-3 flex items-center gap-2 text-slate-600">
-                  <input type="checkbox" disabled />
-                  Lock Modified Date
-                </label>
               </div>
-              <Button
-                type="submit"
-                disabled={saving}
-                className="w-full bg-[#2271b1] text-white hover:bg-[#135e96]"
-              >
-                {saving ? (
-                  <Loader2 className="mr-2 size-4 animate-spin" />
-                ) : null}
-                {articleId && status === "PUBLISHED" ? "Update" : "Publish"}
-              </Button>
+              {status === "DRAFT" ? (
+                <Button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void saveArticle("REVIEW")}
+                  className="w-full bg-[#2271b1] text-white hover:bg-[#135e96]"
+                >
+                  {saving ? <Loader2 className="mr-2 size-4 animate-spin" /> : null}
+                  Submit for review
+                </Button>
+              ) : null}
+              {status === "IN_REVIEW" ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={saving}
+                    onClick={() => void transitionArticle("REJECT")}
+                  >
+                    Return to draft
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void transitionArticle("APPROVE")}
+                    className="bg-[#2271b1] text-white hover:bg-[#135e96]"
+                  >
+                    Approve
+                  </Button>
+                </div>
+              ) : null}
+              {status === "APPROVED" ? (
+                <>
+                  <Button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void saveArticle("PUBLISH")}
+                    className="w-full bg-[#2271b1] text-white hover:bg-[#135e96]"
+                  >
+                    Publish now
+                  </Button>
+                  <div className="space-y-2 border-t border-slate-200 pt-3">
+                    <Label htmlFor="scheduled-at">Schedule publication</Label>
+                    <Input
+                      id="scheduled-at"
+                      type="datetime-local"
+                      value={scheduledAt}
+                      onChange={(event) => setScheduledAt(event.target.value)}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={saving || !scheduledAt}
+                      onClick={() => void saveArticle("SCHEDULE")}
+                      className="w-full"
+                    >
+                      Schedule
+                    </Button>
+                  </div>
+                </>
+              ) : null}
+              {status === "SCHEDULED" ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={saving}
+                  onClick={() => void cancelArticleSchedule()}
+                  className="w-full"
+                >
+                  Cancel scheduled publish
+                </Button>
+              ) : null}
+              {status === "PUBLISHED" ? (
+                <>
+                  <Button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void saveArticle("DRAFT")}
+                    className="w-full bg-[#2271b1] text-white hover:bg-[#135e96]"
+                  >
+                    Update published article
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={saving}
+                    onClick={() => void transitionArticle("UNPUBLISH")}
+                    className="w-full"
+                  >
+                    Unpublish
+                  </Button>
+                </>
+              ) : null}
               <p className="text-center text-xs text-slate-500">
                 Published posts appear only on {tenantDomain}.
               </p>
             </div>
           </section>
+
+          {articleId && revisions.length ? (
+            <section className={PANEL_CLASS}>
+              <div className={PANEL_HEADING_CLASS}>
+                <span>Article revisions</span>
+                <ChevronDown className="size-4 text-slate-500" />
+              </div>
+              <div className="max-h-64 space-y-3 overflow-y-auto p-3">
+                {revisions.map((revision) => (
+                  <div
+                    key={revision.id}
+                    className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3 last:border-0"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">
+                        {revision.title || "Untitled revision"}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {new Date(revision.createdAt).toLocaleString()}
+                        {revision.createdByName
+                          ? ` · ${revision.createdByName}`
+                          : ""}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {revision.status || "Draft"}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={saving}
+                      onClick={() => void restoreRevision(revision.id)}
+                    >
+                      Restore
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
 
           <section className={PANEL_CLASS}>
             <div className={PANEL_HEADING_CLASS}>
@@ -1049,6 +1591,26 @@ export function ArticleEditor({ articleId }: { articleId?: string }) {
                   No image selected
                 </div>
               )}
+              {mediaAssets.length ? (
+                <div className="space-y-1.5">
+                  <Label htmlFor="media-library-selection" className="text-xs">
+                    Choose from media library
+                  </Label>
+                  <select
+                    id="media-library-selection"
+                    value={imageUrl}
+                    onChange={(event) => setImageUrl(event.target.value)}
+                    className="h-9 w-full rounded-sm border border-[#c3c4c7] bg-white px-2 text-sm"
+                  >
+                    <option value="">Select an image</option>
+                    {mediaAssets.map((asset) => (
+                      <option key={asset.id} value={asset.publicUrl}>
+                        {asset.altText || asset.fileName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
               <div className="space-y-1.5">
                 <Label htmlFor="featured-image-url" className="text-xs">
                   Image URL

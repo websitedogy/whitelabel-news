@@ -13,6 +13,7 @@ import {
   Layers,
   LayoutDashboard,
   Loader2,
+  Puzzle,
   Receipt,
   Settings,
   UserCog,
@@ -48,6 +49,11 @@ const SUPER_ADMIN_NAV = [
     label: "Plans",
     href: "/super-admin/plans",
     icon: <Layers className="size-4" />,
+  },
+  {
+    label: "Addons",
+    href: "/super-admin/addons",
+    icon: <Puzzle className="size-4" />,
   },
   {
     label: "Subscriptions",

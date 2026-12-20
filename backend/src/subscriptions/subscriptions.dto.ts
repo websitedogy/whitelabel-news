@@ -26,11 +26,20 @@ export class ListSubscriptionsQueryDto {
   pageSize?: number = 20;
 
   @IsOptional()
-  @IsEnum(['ACTIVE', 'TRIAL', 'PAST_DUE', 'CANCELLED', 'EXPIRED', 'SUSPENDED'])
+  @IsEnum([
+    'ACTIVE',
+    'TRIAL',
+    'PAST_DUE',
+    'PENDING_PAYMENT',
+    'CANCELLED',
+    'EXPIRED',
+    'SUSPENDED',
+  ])
   status?:
     | 'ACTIVE'
     | 'TRIAL'
     | 'PAST_DUE'
+    | 'PENDING_PAYMENT'
     | 'CANCELLED'
     | 'EXPIRED'
     | 'SUSPENDED';

@@ -1,5 +1,7 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayUnique,
+  IsArray,
   IsDateString,
   IsEmail,
   IsEnum,
@@ -17,6 +19,14 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import { AD_PLACEMENTS } from '../ads/ad-config.js';
+
+export class UpdateTenantAdPolicyDto {
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(AD_PLACEMENTS, { each: true })
+  allowedPlacements!: string[];
+}
 
 export class CreateTenantDto {
   @IsString()

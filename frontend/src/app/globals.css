@@ -2508,3 +2508,79 @@
     gap: 6px;
   }
 }
+
+.tenant-ad-group {
+  width: min(100% - 2rem, 1280px);
+  margin: 1rem auto;
+}
+
+.tenant-ad {
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: #f1f5f9;
+}
+
+.tenant-ad a,
+.tenant-ad img {
+  display: block;
+  width: 100%;
+}
+
+.tenant-ad img {
+  max-height: 280px;
+  object-fit: contain;
+}
+
+.tenant-ad-placement--header,
+.tenant-ad-placement--below-navigation,
+.tenant-ad-placement--homepage-banner,
+.tenant-ad-placement--between-articles,
+.tenant-ad-placement--footer {
+  max-width: 1280px;
+}
+
+.tenant-ad-placement--sidebar {
+  max-width: 360px;
+}
+
+.news-latest-side {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+
+.news-latest-side .tenant-ad-group {
+  width: 100%;
+  margin: 0;
+}
+
+.tenant-ad-placement--mobile {
+  position: fixed;
+  z-index: 45;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  left: 0.5rem;
+  width: auto;
+  max-height: 22vh;
+  margin: 0 auto;
+  box-shadow: 0 8px 28px rgb(15 23 42 / 20%);
+}
+
+.tenant-ad-placement--mobile img {
+  max-height: 22vh;
+}
+
+.tenant-ad-device--desktop {
+  display: none;
+}
+
+@media (min-width: 621px) {
+  .tenant-ad-placement--mobile,
+  .tenant-ad-device--mobile {
+    display: none;
+  }
+
+  .tenant-ad-device--desktop {
+    display: block;
+  }
+}

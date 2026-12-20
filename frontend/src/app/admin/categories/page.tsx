@@ -22,8 +22,10 @@ interface ArticleCategory {
   slug: string;
   parentId: string | null;
   parentName: string | null;
+  grandparentName?: string | null;
   articleCount: number;
   childCount: number;
+  regionLevel: "GENERAL" | "DISTRICT" | "MANDAL" | "VILLAGE";
 }
 
 const PANEL_CLASS = "border border-[#c3c4c7] bg-white shadow-sm";
@@ -33,9 +35,13 @@ export default function TenantAdminCategoriesPage() {
   const [categories, setCategories] = useState<ArticleCategory[]>([]);
   const [name, setName] = useState("");
   const [parentId, setParentId] = useState("");
+  const [regionLevel, setRegionLevel] =
+    useState<ArticleCategory["regionLevel"]>("GENERAL");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
   const [editingParentId, setEditingParentId] = useState("");
+  const [editingRegionLevel, setEditingRegionLevel] =
+    useState<ArticleCategory["regionLevel"]>("GENERAL");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -66,7 +72,9 @@ export default function TenantAdminCategoriesPage() {
     void loadCategories();
   }, [loadCategories]);
 
-  const parentCategories = categories.filter((category) => !category.parentId);
+  const parentCategories = categories.filter(
+    (category) => category.regionLevel !== "VILLAGE",
+  );
 
   async function createCategory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -87,10 +95,12 @@ export default function TenantAdminCategoriesPage() {
         body: JSON.stringify({
           name: categoryName,
           parentId: parentId || null,
+          regionLevel,
         }),
       });
       setName("");
       setParentId("");
+      setRegionLevel("GENERAL");
       setNotice(
         parentId
           ? "Subcategory created successfully."
@@ -112,6 +122,7 @@ export default function TenantAdminCategoriesPage() {
     setEditingId(category.id);
     setEditingName(category.name);
     setEditingParentId(category.parentId ?? "");
+    setEditingRegionLevel(category.regionLevel);
     setError(null);
     setNotice(null);
   }
@@ -136,6 +147,7 @@ export default function TenantAdminCategoriesPage() {
         body: JSON.stringify({
           name: categoryName,
           parentId: editingParentId || null,
+          regionLevel: editingRegionLevel,
         }),
       });
       setEditingId(null);
@@ -187,24 +199,22 @@ export default function TenantAdminCategoriesPage() {
     }
   }
 
-  function renderCategory(category: ArticleCategory, isSubcategory = false) {
+  function renderCategory(category: ArticleCategory, depth = 0) {
     const isEditing = editingId === category.id;
-    const availableParents =
-      category.childCount && !category.parentId
-        ? []
-        : parentCategories.filter((parent) => parent.id !== category.id);
+    const availableParents = parentCategories.filter(
+      (parent) => parent.id !== category.id,
+    );
 
     return (
-      <div
-        key={category.id}
-        className={`border-b border-slate-200 px-4 py-3 last:border-b-0 ${
-          isSubcategory ? "bg-slate-50/70 pl-10" : ""
-        }`}
-      >
+      <div key={category.id}>
+        <div
+          className="border-b border-slate-200 px-4 py-3 last:border-b-0"
+          style={{ paddingLeft: `${16 + depth * 24}px` }}
+        >
         {isEditing ? (
           <form
             onSubmit={(event) => void saveEdit(event)}
-            className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(180px,0.8fr)_auto]"
+            className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(160px,0.7fr)_minmax(160px,0.7fr)_auto]"
           >
             <Input
               aria-label={`Edit ${category.name}`}
@@ -223,9 +233,28 @@ export default function TenantAdminCategoriesPage() {
               <option value="">Main category (no parent)</option>
               {availableParents.map((parent) => (
                 <option key={parent.id} value={parent.id}>
-                  {parent.name}
+                  {parent.grandparentName
+                    ? `${parent.grandparentName} › ${parent.parentName} › ${parent.name}`
+                    : parent.parentName
+                      ? `${parent.parentName} › ${parent.name}`
+                      : parent.name}
                 </option>
               ))}
+            </select>
+            <select
+              aria-label={`Regional level for ${category.name}`}
+              value={editingRegionLevel}
+              onChange={(event) =>
+                setEditingRegionLevel(
+                  event.target.value as ArticleCategory["regionLevel"],
+                )
+              }
+              className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+            >
+              <option value="GENERAL">General</option>
+              <option value="DISTRICT">District</option>
+              <option value="MANDAL">Mandal</option>
+              <option value="VILLAGE">Village</option>
             </select>
             <div className="flex gap-2">
               <Button type="submit" size="sm" disabled={saving}>
@@ -252,7 +281,7 @@ export default function TenantAdminCategoriesPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                {isSubcategory ? (
+                {depth > 0 ? (
                   <span className="text-slate-400" aria-hidden="true">
                     ↳
                   </span>
@@ -260,17 +289,13 @@ export default function TenantAdminCategoriesPage() {
                   <FolderTree className="size-4 shrink-0 text-[#2271b1]" />
                 )}
                 <span className="font-medium">{category.name}</span>
-                {isSubcategory ? (
-                  <span className="text-xs text-slate-500">
-                    under {category.parentName}
-                  </span>
-                ) : null}
+                <span className="text-xs text-slate-500">
+                  {category.regionLevel.toLowerCase()}
+                </span>
               </div>
               <p className="ml-6 mt-1 text-xs text-slate-500">
                 {category.articleCount} post(s)
-                {!isSubcategory
-                  ? ` · ${category.childCount} subcategories`
-                  : ""}
+                {category.childCount ? ` · ${category.childCount} subcategories` : ""}
               </p>
             </div>
             <div className="flex gap-2">
@@ -301,6 +326,10 @@ export default function TenantAdminCategoriesPage() {
             </div>
           </div>
         )}
+        </div>
+        {categories
+          .filter((child) => child.parentId === category.id)
+          .map((child) => renderCategory(child, depth + 1))}
       </div>
     );
   }
@@ -316,8 +345,9 @@ export default function TenantAdminCategoriesPage() {
           </p>
         </div>
         <span className="text-sm text-slate-500">
-          {parentCategories.length} categories ·{" "}
-          {categories.length - parentCategories.length} subcategories
+          {categories.filter((category) => !category.parentId).length} root
+          categories · {categories.filter((category) => category.parentId).length}{" "}
+          nested categories
         </span>
       </div>
 
@@ -342,8 +372,7 @@ export default function TenantAdminCategoriesPage() {
         <section className={`${PANEL_CLASS} p-4`}>
           <h2 className="text-base font-semibold">Add a category</h2>
           <p className="mt-1 text-sm text-slate-600">
-            Leave the parent empty for a main category, or select one to create
-            a subcategory.
+            Create general categories or a district → mandal → village region tree.
           </p>
           <form
             onSubmit={(event) => void createCategory(event)}
@@ -367,15 +396,49 @@ export default function TenantAdminCategoriesPage() {
                 id="new-category-parent"
                 aria-label="Parent category"
                 value={parentId}
-                onChange={(event) => setParentId(event.target.value)}
+                onChange={(event) => {
+                  setParentId(event.target.value);
+                  const parent = categories.find(
+                    (category) => category.id === event.target.value,
+                  );
+                  setRegionLevel(
+                    parent?.regionLevel === "DISTRICT"
+                      ? "MANDAL"
+                      : parent?.regionLevel === "MANDAL"
+                        ? "VILLAGE"
+                        : "GENERAL",
+                  );
+                }}
                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
               >
                 <option value="">None — create a main category</option>
                 {parentCategories.map((category) => (
                   <option key={category.id} value={category.id}>
-                    {category.name}
+                    {category.grandparentName
+                      ? `${category.grandparentName} › ${category.parentName} › ${category.name}`
+                      : category.parentName
+                        ? `${category.parentName} › ${category.name}`
+                        : category.name}
                   </option>
                 ))}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="new-category-region">Regional level</Label>
+              <select
+                id="new-category-region"
+                value={regionLevel}
+                onChange={(event) =>
+                  setRegionLevel(
+                    event.target.value as ArticleCategory["regionLevel"],
+                  )
+                }
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              >
+                <option value="GENERAL">General category</option>
+                <option value="DISTRICT">District</option>
+                <option value="MANDAL">Mandal</option>
+                <option value="VILLAGE">Village</option>
               </select>
             </div>
             <Button type="submit" disabled={saving} className="w-full">
@@ -408,12 +471,11 @@ export default function TenantAdminCategoriesPage() {
               Loading categories...
             </div>
           ) : categories.length ? (
-            parentCategories.map((category) => (
+            categories
+              .filter((category) => !category.parentId)
+              .map((category) => (
               <div key={category.id}>
                 {renderCategory(category)}
-                {categories
-                  .filter((child) => child.parentId === category.id)
-                  .map((child) => renderCategory(child, true))}
               </div>
             ))
           ) : (

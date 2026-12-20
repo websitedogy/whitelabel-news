@@ -161,7 +161,27 @@ export class DomainManagementService {
           text: `SELECT id, name, status FROM "Tenant" WHERE id = $1`,
           values: [dto.tenantId],
         });
-        return result.rows[0];
+        const row = result.rows[0];
+        if (!row) {
+          return null;
+        }
+        const plan = await tx.query<{ customDomainSupport: boolean }>({
+          text: `SELECT p."customDomainSupport"
+            FROM "TenantSubscription" s
+            JOIN "Plan" p ON p.id = s."planId"
+            WHERE s."tenantId" = $1
+              AND (
+                s.status IN ('ACTIVE', 'TRIAL')
+                OR (s.status = 'PAST_DUE' AND s."gracePeriodEndsAt" > NOW())
+              )
+            ORDER BY s."createdAt" DESC LIMIT 1`,
+          values: [dto.tenantId],
+        });
+        return {
+          ...row,
+          customDomainAllowed:
+            plan.rows[0]?.customDomainSupport === true,
+        };
       },
     );
     if (!tenant) {
@@ -170,6 +190,11 @@ export class DomainManagementService {
     if (tenant.status === 'SUSPENDED') {
       throw new BadRequestException(
         'Cannot configure a domain for a suspended tenant.',
+      );
+    }
+    if (!tenant.customDomainAllowed) {
+      throw new BadRequestException(
+        'The tenant subscription plan does not include custom domain support.',
       );
     }
     try {

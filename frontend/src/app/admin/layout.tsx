@@ -23,6 +23,7 @@ import {
   ShieldCheck,
   UserPlus,
   Users,
+  WalletCards,
 } from "lucide-react";
 import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { WorkspaceProvider } from "@/components/dashboard/workspace-context";
@@ -94,6 +95,11 @@ const TENANT_ADMIN_NAV = [
     label: "Extensions",
     href: "/admin/extensions",
     icon: <Puzzle className="size-4" />,
+  },
+  {
+    label: "Subscription & Billing",
+    href: "/admin/billing",
+    icon: <WalletCards className="size-4" />,
   },
   {
     label: "Categories",

@@ -14,6 +14,7 @@ import {
 } from '../auth/permission-catalog.js';
 import { PermissionService } from '../auth/permission.service.js';
 import { DatabaseService } from '../database/database.service.js';
+import { assertCanInviteEditor } from '../subscriptions/subscription-limits.js';
 import type {
   CreateEditorDto,
   CreateRoleTemplateDto,
@@ -353,6 +354,9 @@ export class TenantAdminService {
     const prepared = await this.database.withTenantTransaction(
       tenantId,
       async (tx) => {
+        if (dto.accountStatus !== 'SUSPENDED') {
+          await assertCanInviteEditor(tx, tenantId);
+        }
         if (existingUser) {
           const existingMemRes = await tx.query<{ status: string }>({
             text: `SELECT status FROM "TenantMembership"
@@ -403,6 +407,9 @@ export class TenantAdminService {
     });
 
     return this.database.withTenantTransaction(tenantId, async (tx) => {
+      if (dto.accountStatus !== 'SUSPENDED') {
+        await assertCanInviteEditor(tx, tenantId);
+      }
       const targetStatus =
         dto.accountStatus === 'SUSPENDED' ? 'SUSPENDED' : 'INVITED';
       const now = new Date();
@@ -1152,11 +1159,40 @@ export class TenantAdminService {
     return tenant;
   }
 
+  async assertCustomBrandingEnabled(tenantId: string): Promise<void> {
+    const result = await this.database.withTenantTransaction(
+      tenantId,
+      async (tx) =>
+        tx.query<{ customBrandingEnabled: boolean }>({
+          text: `SELECT p."customBrandingEnabled"
+            FROM "TenantSubscription" s
+            JOIN "Plan" p ON p.id = s."planId"
+            WHERE s."tenantId" = $1
+              AND (
+                (s.status IN ('ACTIVE', 'TRIAL')
+                  AND s."currentPeriodEnd" > NOW())
+                OR (s.status = 'PAST_DUE'
+                  AND s."gracePeriodEndsAt" > NOW())
+              )
+            ORDER BY s."createdAt" DESC LIMIT 1`,
+          values: [tenantId],
+        }),
+    );
+    if (result.rows[0]?.customBrandingEnabled !== true) {
+      throw new ForbiddenException(
+        'Custom branding is not included in the active subscription plan.',
+      );
+    }
+  }
+
   async updateTenantSettings(
     tenantId: string,
     actorUserId: string,
     dto: UpdateTenantSettingsDto,
   ) {
+    if (dto.logoUrl?.trim()) {
+      await this.assertCustomBrandingEnabled(tenantId);
+    }
     const existingRes = await this.database.query<{
       id: string;
       name: string;

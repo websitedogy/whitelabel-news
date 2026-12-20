@@ -31,6 +31,9 @@ function createService(initialPages: Record<string, unknown>[] = []) {
   const revisionWrites: unknown[][] = [];
   const tx = {
     query: vi.fn(async (query: { text: string; values?: unknown[] }) => {
+      if (query.text.includes('SELECT p."pageBuilderLevel"')) {
+        return { rows: [{ pageBuilderLevel: 'ADVANCED' }] };
+      }
       if (query.text.includes('SELECT pages FROM "TenantWebsiteConfig"')) {
         return { rows: [{ pages }] };
       }
@@ -149,5 +152,26 @@ describe('WebsiteConfigService visual pages', () => {
         query.text.includes('INSERT INTO "TenantWebsiteConfig"'),
       ),
     ).toBe(false);
+  });
+
+  it('blocks non-homepage visual pages on the basic builder tier', async () => {
+    const harness = createService();
+    harness.tx.query.mockImplementation(async (query) => {
+      if (query.text.includes('SELECT p."pageBuilderLevel"')) {
+        return { rows: [{ pageBuilderLevel: 'BASIC' }] };
+      }
+      return { rows: [] };
+    });
+
+    await expect(
+      harness.service.saveVisualDraft(
+        'tenant-a',
+        'admin-a',
+        'article',
+        'article-1',
+        'Article',
+        canvas(1),
+      ),
+    ).rejects.toThrow('Advanced page builder');
   });
 });

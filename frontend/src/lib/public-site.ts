@@ -5,6 +5,7 @@ import type {
   HomepageLocale,
   HomepageThemeId,
 } from "@/lib/homepage-layout";
+import type { PublicAdSlot } from "@/components/public-site/tenant-ad";
 
 export interface PublicArticleItem {
   id: string;
@@ -20,6 +21,25 @@ export interface PublicArticleItem {
   metaDescription?: string | null;
   focusKeyword?: string | null;
   isPillarContent?: boolean;
+  language?: "te" | "en";
+  translationGroupId?: string | null;
+  socialTitle?: string | null;
+  socialDescription?: string | null;
+  noIndex?: boolean;
+  isBreaking?: boolean;
+  authors?: Array<{ id: string; name: string | null }>;
+  relatedArticles?: Array<{
+    id: string;
+    slug: string;
+    title: string;
+    summary: string | null;
+    imageUrl: string | null;
+  }>;
+  translations?: Array<{
+    id: string;
+    slug: string;
+    language: "te" | "en";
+  }>;
   categories: Array<{
     id: string;
     name: string;
@@ -27,9 +47,11 @@ export interface PublicArticleItem {
     parentId: string | null;
     parentName: string | null;
     parentSlug?: string | null;
+    grandparentName?: string | null;
   }>;
   publishedAt: string | null;
   createdAt: string;
+  updatedAt?: string;
   authorName: string | null;
 }
 
@@ -39,6 +61,7 @@ export interface PublicTenantInfo {
   logoUrl: string | null;
   themeId: HomepageThemeId;
   locale: HomepageLocale;
+  canonicalBaseUrl?: string | null;
 }
 
 export interface PublicSiteResponse {
@@ -48,7 +71,7 @@ export interface PublicSiteResponse {
     seo: Record<string, unknown>;
     menus: Record<string, unknown>[];
     pages: Record<string, unknown>[];
-    ads: Record<string, unknown>[];
+    ads: PublicAdSlot[];
     addons: Record<string, unknown>[];
   };
   articles: PublicArticleItem[];
@@ -57,6 +80,10 @@ export interface PublicSiteResponse {
 export interface PublicArticleDetailResponse {
   tenant: PublicTenantInfo;
   article: PublicArticleItem;
+  websiteConfig?: {
+    ads: PublicAdSlot[];
+    seo?: Record<string, unknown>;
+  };
 }
 
 export function isPlatformHost(hostname: string): boolean {
@@ -118,9 +145,11 @@ export async function fetchPublicTenantEndpoint<T>(
     "http://127.0.0.1:4000/api"
   ).replace(/\/+$/, "");
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  const response = await fetch(`${apiBase}${normalizedPath}`, {
+  const cacheUrl = new URL(`${apiBase}${normalizedPath}`);
+  cacheUrl.searchParams.set("__tenantCache", hostname);
+  const response = await fetch(cacheUrl, {
     headers: { Origin: `${protocol}://${hostname}` },
-    cache: "no-store",
+    next: { revalidate: 60 },
   });
   if (response.status === 403 || response.status === 404) {
     notFound();

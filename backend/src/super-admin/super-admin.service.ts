@@ -8,6 +8,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { AuditService } from '../auth/audit.service.js';
+import { AD_PLACEMENTS } from '../ads/ad-config.js';
 import { CorsOriginService } from '../auth/cors-origin.service.js';
 import { CustomDomainService } from '../auth/custom-domain.service.js';
 import { InvitationDeliveryService } from '../auth/invitation-delivery.service.js';
@@ -618,6 +619,95 @@ export class SuperAdminService {
     );
   }
 
+  async getTenantAdPolicy(actorUserId: string, tenantId: string) {
+    return this.database.withPlatformAdminTransaction(actorUserId, async (tx) => {
+      const tenant = await tx.query<{ id: string }>({
+        text: `SELECT id FROM "Tenant" WHERE id = $1`,
+        values: [tenantId],
+      });
+      if (!tenant.rows[0]) {
+        throw new NotFoundException('Tenant not found.');
+      }
+      const result = await tx.query<{
+        planPlacements: string[] | null;
+        tenantPlacements: string[] | null;
+      }>({
+        text: `SELECT p."allowedAdPlacements" AS "planPlacements",
+            policy."allowedPlacements" AS "tenantPlacements"
+          FROM "TenantSubscription" s
+          JOIN "Plan" p ON p.id = s."planId"
+          LEFT JOIN "TenantAdPolicy" policy ON policy."tenantId" = s."tenantId"
+          WHERE s."tenantId" = $1 AND s.status IN ('ACTIVE', 'TRIAL')
+          ORDER BY s."createdAt" DESC
+          LIMIT 1`,
+        values: [tenantId],
+      });
+      const planAllowedPlacements = result.rows[0]?.planPlacements ?? [];
+      const tenantAllowedPlacements = result.rows[0]?.tenantPlacements ?? null;
+      const tenantAllowed = tenantAllowedPlacements
+        ? new Set(tenantAllowedPlacements)
+        : null;
+      return {
+        planAllowedPlacements,
+        tenantAllowedPlacements,
+        effectivePlacements: tenantAllowed
+          ? planAllowedPlacements.filter((placement) =>
+              tenantAllowed.has(placement),
+            )
+          : planAllowedPlacements,
+      };
+    });
+  }
+
+  async updateTenantAdPolicy(
+    actorUserId: string,
+    tenantId: string,
+    allowedPlacements: string[],
+  ) {
+    if (
+      allowedPlacements.some(
+        (placement) =>
+          !AD_PLACEMENTS.includes(placement as (typeof AD_PLACEMENTS)[number]),
+      )
+    ) {
+      throw new BadRequestException('Unsupported advertisement placement.');
+    }
+    return this.database.withPlatformAdminTransaction(actorUserId, async (tx) => {
+      const current = await tx.query<{ planPlacements: string[] | null }>({
+        text: `SELECT p."allowedAdPlacements" AS "planPlacements"
+          FROM "TenantSubscription" s
+          JOIN "Plan" p ON p.id = s."planId"
+          WHERE s."tenantId" = $1 AND s.status IN ('ACTIVE', 'TRIAL')
+          ORDER BY s."createdAt" DESC
+          LIMIT 1`,
+        values: [tenantId],
+      });
+      if (!current.rows[0]) {
+        throw new NotFoundException('Tenant has no active subscription plan.');
+      }
+      const planPlacements = new Set(current.rows[0].planPlacements ?? []);
+      if (allowedPlacements.some((placement) => !planPlacements.has(placement))) {
+        throw new BadRequestException(
+          'Tenant advertisement placements cannot exceed the subscription plan.',
+        );
+      }
+      await tx.query({
+        text: `INSERT INTO "TenantAdPolicy" ("tenantId", "allowedPlacements", "updatedBy", "updatedAt")
+          VALUES ($1, $2, $3, NOW())
+          ON CONFLICT ("tenantId") DO UPDATE SET
+            "allowedPlacements" = EXCLUDED."allowedPlacements",
+            "updatedBy" = EXCLUDED."updatedBy",
+            "updatedAt" = NOW()`,
+        values: [tenantId, allowedPlacements, actorUserId],
+      });
+      return {
+        planAllowedPlacements: current.rows[0].planPlacements ?? [],
+        tenantAllowedPlacements: allowedPlacements,
+        effectivePlacements: allowedPlacements,
+      };
+    });
+  }
+
   async getTenantOnboarding(actorUserId: string, tenantId: string) {
     return this.database.withPlatformAdminTransaction(
       actorUserId,
@@ -1070,9 +1160,12 @@ export class SuperAdminService {
             text: `INSERT INTO "TenantSubscription" (
                 id, "tenantId", "planId", status, "billingCycle", "trialEndsAt",
                 "currentPeriodStart", "currentPeriodEnd", "effectiveMaxEditors",
-                "effectiveMaxStorageMb", "effectiveMaxArticles", "createdAt", "updatedAt"
+                "effectiveMaxStorageMb", "effectiveMaxArticles",
+                "effectiveMonthlyPrice", "effectiveAnnualPrice", "effectiveCurrency",
+                "createdAt", "updatedAt"
               ) VALUES (
-                $1, $2, $3, $4, 'MONTHLY', $5, $6, $7, $8, $9, $10, NOW(), NOW()
+                $1, $2, $3, $4, 'MONTHLY', $5, $6, $7, $8, $9, $10,
+                $11, $12, $13, NOW(), NOW()
               ) RETURNING *`,
             values: [
               randomUUID(),
@@ -1085,6 +1178,9 @@ export class SuperAdminService {
               plan.maxEditors,
               plan.maxStorageMb,
               plan.maxArticles,
+              plan.monthlyPrice,
+              plan.annualPrice,
+              plan.currency,
             ],
           });
           const subscription = subInsert.rows[0];
