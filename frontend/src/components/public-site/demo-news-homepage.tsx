@@ -19,6 +19,7 @@ import {
   type TenantNewsStory,
 } from "@/lib/tenant-news-stories";
 import { getPublicSiteCopy } from "@/lib/public-site-copy";
+import { RichArticleBody } from "./rich-article-body";
 
 function groupStoriesByCategory(stories: TenantNewsStory[]) {
   const groups = new Map<
@@ -122,16 +123,55 @@ export function DemoNewsHomepage({
       );
     }
     if (widget.type === "latest-stories") {
+      const title =
+        typeof widget.settings.title === "string"
+          ? widget.settings.title
+          : "తాజా వార్తలు";
+      const count = Math.max(
+        1,
+        Math.min(
+          20,
+          typeof widget.settings.count === "number"
+            ? widget.settings.count
+            : 8,
+        ),
+      );
+      const categoryId =
+        typeof widget.settings.categoryId === "string"
+          ? widget.settings.categoryId
+          : "";
+      const imageRatio =
+        widget.settings.imageRatio === "4:3" ||
+        widget.settings.imageRatio === "1:1"
+          ? widget.settings.imageRatio
+          : "16:9";
+      const displayStyle =
+        widget.settings.displayStyle === "cards" ? "cards" : "grid";
+      const filteredStories = categoryId
+        ? newsStories.filter(
+            (story) =>
+              story.categoryId === categoryId ||
+              story.categoryIds.includes(categoryId),
+          )
+        : newsStories;
+      const ratioClass =
+        imageRatio === "4:3"
+          ? "tenant-ratio-4-3"
+          : imageRatio === "1:1"
+            ? "tenant-ratio-square"
+            : "tenant-ratio-16-9";
       return (
-        <section className="tenant-widget tenant-widget-grid">
-          <h2>తాజా వార్తలు</h2>
+        <section
+          className={`tenant-widget tenant-widget-grid tenant-widget-grid--${displayStyle}`}
+        >
+          <h2>{title}</h2>
           <div>
-            {newsStories.slice(0, 8).map((story) => (
+            {filteredStories.slice(0, count).map((story) => (
               <article key={story.href}>
                 {story.image ? (
                   <NewsStoryImage
                     src={story.image}
-                    className="tenant-widget-grid-image"
+                    className={`tenant-widget-grid-image ${ratioClass}`}
                   />
                 ) : null}
                 <Link href={story.href}>{story.title}</Link>
@@ -158,11 +198,28 @@ export function DemoNewsHomepage({
       );
     }
     if (widget.type === "trending-news") {
+      const title =
+        typeof widget.settings.title === "string"
+          ? widget.settings.title
+          : "ట్రెండింగ్ వార్తలు";
+      const count = Math.max(
+        1,
+        Math.min(
+          20,
+          typeof widget.settings.count === "number"
+            ? widget.settings.count
+            : 8,
+        ),
+      );
+      const stories =
+        widget.settings.sort === "popular"
+          ? [...trendingStories].reverse()
+          : trendingStories;
       return (
         <aside className="tenant-widget tenant-widget-trending">
-          <h2>ట్రెండింగ్ వార్తలు</h2>
+          <h2>{title}</h2>
           <ol>
-            {trendingStories.map((story) => (
+            {stories.slice(0, count).map((story) => (
               <li key={story.href}>
                 <Link href={story.href}>{story.title}</Link>
               </li>
@@ -180,34 +237,67 @@ export function DemoNewsHomepage({
         typeof widget.settings.title === "string"
           ? widget.settings.title
           : "";
+      const altText =
+        typeof widget.settings.altText === "string"
+          ? widget.settings.altText
+          : title;
+      const linkUrl =
+        typeof widget.settings.linkUrl === "string"
+          ? widget.settings.linkUrl
+          : "";
       if (!imageUrl) return null;
-      return (
+      const banner = (
         <div className="tenant-widget tenant-widget-banner">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={imageUrl} alt={title} />
+          <img src={imageUrl} alt={altText} />
           {title ? <h2>{title}</h2> : null}
         </div>
       );
+      return linkUrl ? (
+        <Link href={linkUrl} className="tenant-widget-banner-link">
+          {banner}
+        </Link>
+      ) : banner;
     }
     if (widget.type === "social-links") {
-      const label =
-        typeof widget.settings.label === "string"
-          ? widget.settings.label
-          : "Social";
+      const links = Array.isArray(widget.settings.socialLinks)
+        ? widget.settings.socialLinks.filter(
+            (item): item is { label: string; url: string } =>
+              typeof item === "object" &&
+              item !== null &&
+              typeof item.label === "string" &&
+              typeof item.url === "string",
+          )
+        : [];
       return (
         <div className="tenant-widget tenant-widget-social">
-          <strong>{label}</strong>
+          {links.map((link) => (
+            <Link
+              key={`${link.label}-${link.url}`}
+              href={link.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={link.label}
+            >
+              {link.label}
+            </Link>
+          ))}
         </div>
       );
     }
     if (widget.type === "html-content") {
       const content =
-        typeof widget.settings.text === "string"
-          ? widget.settings.text
+        typeof widget.settings.content === "string"
+          ? widget.settings.content
+          : "";
+      const title =
+        typeof widget.settings.title === "string"
+          ? widget.settings.title
           : "";
       return (
         <div className="tenant-widget tenant-widget-html">
-          {content}
+          {title ? <h2>{title}</h2> : null}
+          <RichArticleBody content={content} />
         </div>
       );
     }

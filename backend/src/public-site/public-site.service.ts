@@ -9,6 +9,7 @@ import {
   type PageBuilderCanvasConfig,
 } from '../homepage-layout/homepage-layout.config.js';
 import { sanitizeTenantCss } from '../tenant-admin/tenant-css-sanitizer.js';
+import { sanitizeWidgetSettings } from '../tenant-admin/widget-settings-sanitizer.js';
 
 @Injectable()
 export class PublicSiteService {
@@ -68,6 +69,15 @@ export class PublicSiteService {
                   customCss: sanitizeTenantCss(
                     stored.publishedCanvasLayout.customCss,
                   ),
+                  rows: stored.publishedCanvasLayout.rows.map((row) => ({
+                    ...row,
+                    columns: row.columns.map((column) => ({
+                      ...column,
+                      widgets: column.widgets.map((widget) =>
+                        sanitizeWidgetSettings(widget),
+                      ),
+                    })),
+                  })),
                 }
               : { rows: [], customCss: '' },
         }

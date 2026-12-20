@@ -77,7 +77,28 @@ export type PageBuilderWidgetType =
 export interface PageBuilderWidgetConfig {
   id: string;
   type: PageBuilderWidgetType;
-  settings: Record<string, unknown>;
+  settings: PageBuilderWidgetSettings;
+}
+
+export interface SocialLinkSetting {
+  label: string;
+  url: string;
+}
+
+export interface PageBuilderWidgetSettings {
+  title?: string;
+  label?: string;
+  imageUrl?: string;
+  linkUrl?: string;
+  altText?: string;
+  content?: string;
+  count?: number;
+  sort?: "newest" | "popular";
+  categoryId?: string;
+  imageRatio?: "16:9" | "4:3" | "1:1";
+  displayStyle?: "grid" | "cards";
+  socialLinks?: SocialLinkSetting[];
+  [key: string]: unknown;
 }
 
 export interface PageBuilderColumnConfig {

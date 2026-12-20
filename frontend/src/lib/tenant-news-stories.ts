@@ -4,6 +4,7 @@ import { formatPortalDate, formatPostType } from "@/lib/public-site-copy";
 
 export interface TenantNewsStory {
   categoryId: string;
+  categoryIds: string[];
   category: string;
   subcategory: string | null;
   title: string;
@@ -23,6 +24,7 @@ export function buildTenantNewsStories(
     const fallbackCategory = formatPostType(article.postType, locale);
     return {
       categoryId: category?.parentId ?? category?.id ?? fallbackCategory,
+      categoryIds: article.categories.map((item) => item.id),
       category: category?.parentName ?? category?.name ?? fallbackCategory,
       subcategory: category?.parentId ? category.name : null,
       title: article.title,

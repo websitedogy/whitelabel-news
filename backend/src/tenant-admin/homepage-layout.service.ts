@@ -11,9 +11,28 @@ import {
 } from '../homepage-layout/homepage-layout.config.js';
 import type { UpdateHomepageLayoutDto } from './homepage-layout.dto.js';
 import { sanitizeTenantCss } from './tenant-css-sanitizer.js';
+import { sanitizeWidgetSettings } from './widget-settings-sanitizer.js';
 
 export interface StoredHomepageLayout extends HomepageLayoutConfig {
   updatedAt: Date | null;
+}
+
+function sanitizePageBuilderCanvas(
+  canvas: PageBuilderCanvasConfig,
+): PageBuilderCanvasConfig {
+  return {
+    ...canvas,
+    customCss: sanitizeTenantCss(canvas.customCss),
+    rows: canvas.rows.map((row) => ({
+      ...row,
+      columns: row.columns.map((column) => ({
+        ...column,
+        widgets: column.widgets.map((widget) =>
+          sanitizeWidgetSettings(widget),
+        ),
+      })),
+    })),
+  };
 }
 
 @Injectable()
@@ -84,7 +103,7 @@ export class HomepageLayoutService {
     }
 
     const draftCanvas = dto.canvas ?? { rows: [], customCss: '' };
-    draftCanvas.customCss = sanitizeTenantCss(draftCanvas.customCss);
+    const sanitizedDraftCanvas = sanitizePageBuilderCanvas(draftCanvas);
 
     return this.database.withTenantTransaction(tenantId, async (tx) => {
       const existing = await tx.query<{
@@ -98,7 +117,8 @@ export class HomepageLayoutService {
         existing.rows[0]?.publishedCanvasLayout ??
         dto.publishedCanvas ??
         { rows: [], customCss: '' };
-      publishedCanvas.customCss = sanitizeTenantCss(publishedCanvas.customCss);
+      const sanitizedPublishedCanvas =
+        sanitizePageBuilderCanvas(publishedCanvas);
 
       const result = await tx.query<{
         themeId: HomepageThemeId;
@@ -130,8 +150,8 @@ export class HomepageLayoutService {
           dto.locale,
           JSON.stringify(dto.widgets),
           JSON.stringify(dto.breakingStories),
-          JSON.stringify(draftCanvas),
-          JSON.stringify(publishedCanvas),
+          JSON.stringify(sanitizedDraftCanvas),
+          JSON.stringify(sanitizedPublishedCanvas),
           actorUserId,
         ],
       });
@@ -164,8 +184,9 @@ export class HomepageLayoutService {
         locale: stored.locale,
         widgets: stored.widgets,
         breakingStories: stored.breakingStories ?? [],
-        canvas: stored.canvasLayout ?? draftCanvas,
-        publishedCanvas: stored.publishedCanvasLayout ?? publishedCanvas,
+        canvas: stored.canvasLayout ?? sanitizedDraftCanvas,
+        publishedCanvas:
+          stored.publishedCanvasLayout ?? sanitizedPublishedCanvas,
         updatedAt: stored.updatedAt,
       };
     });
@@ -179,7 +200,7 @@ export class HomepageLayoutService {
     const savedDraft = await this.saveDraft(tenantId, actorUserId, dto);
     const draftCanvas =
       savedDraft.canvas ?? dto.canvas ?? { rows: [], customCss: '' };
-    draftCanvas.customCss = sanitizeTenantCss(draftCanvas.customCss);
+    const sanitizedDraftCanvas = sanitizePageBuilderCanvas(draftCanvas);
 
     return this.database.withTenantTransaction(tenantId, async (tx) => {
       const result = await tx.query<{
@@ -209,7 +230,7 @@ export class HomepageLayoutService {
           dto.locale,
           JSON.stringify(dto.widgets),
           JSON.stringify(dto.breakingStories),
-          JSON.stringify(draftCanvas),
+          JSON.stringify(sanitizedDraftCanvas),
           actorUserId,
         ],
       });
@@ -303,8 +324,7 @@ export class HomepageLayoutService {
         throw new BadRequestException('Published homepage revision not found.');
       }
 
-      const canvas = revision.publishedCanvasLayout;
-      canvas.customCss = sanitizeTenantCss(canvas.customCss);
+      const canvas = sanitizePageBuilderCanvas(revision.publishedCanvasLayout);
       const updated = await tx.query<{
         themeId: HomepageThemeId;
         locale: HomepageLocale;
