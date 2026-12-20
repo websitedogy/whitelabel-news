@@ -365,14 +365,18 @@ export default async function PublicArticlePage({
               >
                 X
               </a>
-              <a
-                href={`https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`}
-                target="_blank"
-                rel="noreferrer"
-                className="text-blue-700 underline dark:text-blue-300"
-              >
-                WhatsApp
-              </a>
+              {site.websiteConfig?.addons.some(
+                (addon) => addon.id === "whatsapp-sharing",
+              ) ? (
+                <a
+                  href={`https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-blue-700 underline dark:text-blue-300"
+                >
+                  WhatsApp
+                </a>
+              ) : null}
             </nav>
             {article.relatedArticles?.length ? (
               <section className="mt-8 border-t border-slate-200 pt-5">

@@ -1,0 +1,134 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: revision_grants_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d revision_grants_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+      - name: Build backend API and worker
+        working-directory: backend
+        run: |
+          npm run build
+          test -f dist/main.js
+          test -f dist/worker.js
+      - name: Run backend tests
+        working-directory: backend
+        run: npm test
+      - name: Lint backend
+        working-directory: backend
+        run: npm run lint
+      - name: Verify revision grants as whitelabel_app
+        working-directory: backend
+        env:
+          GRANTS_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/revision_grants_test
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFile } from 'node:fs/promises';
+          import { Pool } from 'pg';
+
+          const pool = new Pool({ connectionString: process.env.GRANTS_TEST_DATABASE_URL });
+          const client = await pool.connect();
+          const tables = ['TenantHomepagePublishRevision', 'TenantWebsitePageRevision'];
+          try {
+            await client.query('CREATE ROLE whitelabel_app LOGIN');
+            for (const table of tables) {
+              await client.query(`CREATE TABLE "${table}" ("id" text PRIMARY KEY, "tenantId" text NOT NULL)`);
+              await client.query(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY`);
+              await client.query(`ALTER TABLE "${table}" FORCE ROW LEVEL SECURITY`);
+              await client.query(
+                `CREATE POLICY "tenant_scope" ON "${table}"
+                 USING ("tenantId" = current_setting('app.current_tenant_id', true))
+                 WITH CHECK ("tenantId" = current_setting('app.current_tenant_id', true))`,
+              );
+            }
+
+            const migration = await readFile(
+              'sql/migrations/20261220110000_tenant_revision_app_grants/migration.sql',
+              'utf8',
+            );
+            await client.query(migration);
+            await client.query('BEGIN');
+            try {
+              await client.query('SET LOCAL ROLE whitelabel_app');
+              await client.query(`SELECT set_config('app.current_tenant_id', 'tenant-ci', true)`);
+              for (const table of tables) {
+                await client.query(`INSERT INTO "${table}" ("id", "tenantId") VALUES ($1, $2)`, [
+                  `revision-${table}`,
+                  'tenant-ci',
+                ]);
+                const rows = await client.query(`SELECT "id" FROM "${table}"`);
+                if (rows.rowCount !== 1) {
+                  throw new Error(`${table}: whitelabel_app could not read its tenant revision`);
+                }
+              }
+              await client.query('ROLLBACK');
+            } catch (error) {
+              await client.query('ROLLBACK');
+              throw error;
+            }
+          } finally {
+            client.release();
+            await pool.end();
+          }
+          NODE
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
+      - name: Build frontend
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_API_URL: http://127.0.0.1:4000
+          NEXT_PUBLIC_PLATFORM_DOMAIN: example.test
+          NEXT_PUBLIC_POSTHOG_KEY: phc_ci_placeholder
+          NEXT_PUBLIC_POSTHOG_HOST: https://us.i.posthog.com
+          NEXT_PUBLIC_SENTRY_DSN: ""
+          NEXT_PUBLIC_CLOUDFLARE_IMAGES_ACCOUNT_HASH: ""
+          SENTRY_DSN: ""
+          SENTRY_ORG: ""
+          SENTRY_PROJECT: ""
+          SENTRY_AUTH_TOKEN: ""
+        run: npm run build
