@@ -258,7 +258,7 @@ export function DemoNewsHomepage({
 
       {canvas?.rows.length ? (
         <div className="tenant-canvas">
-          {canvas.customCss ? (
+          {usePublishedCanvas && canvas.customCss ? (
             <style>{canvas.customCss}</style>
           ) : null}
           {canvas.rows.map((row) => (

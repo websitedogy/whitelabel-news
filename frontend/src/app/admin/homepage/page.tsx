@@ -1441,26 +1441,44 @@ export default function TenantHomepageLayoutPage() {
                     ) : null}
                   </div>
 
-                  <label className="grid gap-2 text-sm font-medium">
-                    Tenant scoped custom CSS
-                    <textarea
-                      value={layout.canvas?.customCss ?? ""}
-                      onChange={(event) =>
-                        updateCanvas((canvas) => ({
-                          ...canvas,
-                          customCss: event.target.value.slice(0, 10000),
-                        }))
-                      }
-                      rows={6}
-                      maxLength={10000}
-                      placeholder=".tenant-canvas .my-widget { ... }"
-                      className="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs"
-                    />
-                  </label>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="grid gap-2 text-sm font-medium">
+                      Canvas background
+                      <input
+                        type="color"
+                        value="#ffffff"
+                        onChange={(event) =>
+                          updateCanvas((canvas) => ({
+                            ...canvas,
+                            customCss:
+                              `${canvas.customCss?.replace(/\.tenant-canvas\s*\{[^}]*\}/gi, "").trim()} .tenant-canvas { background-color: ${event.target.value}; }`,
+                          }))
+                        }
+                        className="h-10 w-full rounded-md border border-input bg-background p-1"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm font-medium">
+                      Widget radius
+                      <select
+                        defaultValue="8px"
+                        onChange={(event) =>
+                          updateCanvas((canvas) => ({
+                            ...canvas,
+                            customCss:
+                              `${canvas.customCss?.replace(/\.tenant-widget\s*\{[^}]*\}/gi, "").trim()} .tenant-widget { border-radius: ${event.target.value}; }`,
+                          }))
+                        }
+                        className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+                      >
+                        <option value="0px">Square</option>
+                        <option value="8px">Rounded</option>
+                        <option value="16px">Large radius</option>
+                      </select>
+                    </label>
+                  </div>
                   <p className="text-xs text-muted-foreground">
-                    CSS is applied only inside this tenant canvas. External
-                    imports, JavaScript expressions, URL resources, and scripts
-                    are blocked.
+                    Visual tokens are converted into tenant-scoped CSS.
+                    External resources and executable CSS are not allowed.
                   </p>
                 </CardContent>
               </Card>

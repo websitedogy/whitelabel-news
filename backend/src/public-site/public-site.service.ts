@@ -8,6 +8,7 @@ import {
   type HomepageWidgetConfig,
   type PageBuilderCanvasConfig,
 } from '../homepage-layout/homepage-layout.config.js';
+import { sanitizeTenantCss } from '../tenant-admin/tenant-css-sanitizer.js';
 
 @Injectable()
 export class PublicSiteService {
@@ -61,7 +62,14 @@ export class PublicSiteService {
           widgets: stored.widgets,
           breakingStories: stored.breakingStories ?? [],
           publishedCanvas:
-            stored.publishedCanvasLayout ?? { rows: [], customCss: '' },
+            stored.publishedCanvasLayout
+              ? {
+                  ...stored.publishedCanvasLayout,
+                  customCss: sanitizeTenantCss(
+                    stored.publishedCanvasLayout.customCss,
+                  ),
+                }
+              : { rows: [], customCss: '' },
         }
       : {
           ...DEFAULT_HOMEPAGE_LAYOUT,

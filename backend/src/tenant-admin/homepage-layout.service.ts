@@ -10,26 +10,10 @@ import {
   type PageBuilderCanvasConfig,
 } from '../homepage-layout/homepage-layout.config.js';
 import type { UpdateHomepageLayoutDto } from './homepage-layout.dto.js';
+import { sanitizeTenantCss } from './tenant-css-sanitizer.js';
 
 export interface StoredHomepageLayout extends HomepageLayoutConfig {
   updatedAt: Date | null;
-}
-
-function sanitizeTenantCss(css: string | undefined): string {
-  if (!css) return '';
-  const normalized = css.toLowerCase();
-  if (
-    normalized.includes('@import') ||
-    normalized.includes('expression(') ||
-    normalized.includes('javascript:') ||
-    normalized.includes('</style') ||
-    normalized.includes('url(')
-  ) {
-    throw new BadRequestException(
-      'Custom CSS cannot import external resources or contain executable expressions.',
-    );
-  }
-  return css.slice(0, 10000);
 }
 
 @Injectable()
