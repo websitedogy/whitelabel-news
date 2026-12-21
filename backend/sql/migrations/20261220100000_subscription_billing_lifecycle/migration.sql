@@ -7,6 +7,9 @@ ALTER TABLE "Plan"
     CHECK ("analyticsLevel" IN ('BASIC', 'ADVANCED')),
   ADD COLUMN "customBrandingEnabled" BOOLEAN NOT NULL DEFAULT TRUE;
 
+ALTER TABLE "Plan"
+  ADD COLUMN IF NOT EXISTS "customDomainSupport" BOOLEAN NOT NULL DEFAULT FALSE;
+
 UPDATE "Plan" SET
   "customDomainSupport" = CASE WHEN slug = 'free' THEN FALSE ELSE TRUE END,
   "pageBuilderLevel" = CASE WHEN slug IN ('professional', 'enterprise')

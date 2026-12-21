@@ -16,6 +16,12 @@ import { HealthService } from '../src/health/health.service.js';
 import { RedisService } from '../src/redis/redis.service.js';
 import { MeilisearchService } from '../src/search/meilisearch.service.js';
 
+function extractCookiePair(res: request.Response): string {
+  const raw = res.headers['set-cookie'];
+  const first = Array.isArray(raw) ? raw[0] : raw;
+  return first ? first.split(';')[0] : '';
+}
+
 describe('Stage 1 Hardening & Security Boundaries (e2e)', () => {
   let app: NestExpressApplication;
   let database: DatabaseService;
@@ -53,8 +59,12 @@ describe('Stage 1 Hardening & Security Boundaries (e2e)', () => {
         VALUES ($1,$2,'Verified CORS Tenant',$3,NOW(),NOW()+INTERVAL '1 day',NOW()),
                ($4,$5,'Unverified CORS Tenant',$6,NULL,NULL,NOW())`,
       values: [
-        verifiedTenantId, `verified-cors-${suffix}`, verifiedDomain,
-        unverifiedTenantId, `unverified-cors-${suffix}`, unverifiedDomain,
+        verifiedTenantId,
+        `verified-cors-${suffix}`,
+        verifiedDomain,
+        unverifiedTenantId,
+        `unverified-cors-${suffix}`,
+        unverifiedDomain,
       ],
     });
     await database.withTenantTransaction(verifiedTenantId, async (tx) => {
@@ -239,14 +249,16 @@ describe('Stage 1 Hardening & Security Boundaries (e2e)', () => {
       });
     configureApp(domainApp);
     await domainApp.init();
-    vi.spyOn(domainApp.get(CustomDomainService), 'checkRoutingAndSsl')
-      .mockResolvedValue({
-        routingReady: true,
-        routingMessage: 'Test DNS routing matched.',
-        sslReady: true,
-        sslStatus: 'ACTIVE',
-        sslMessage: 'Test TLS check passed.',
-      });
+    vi.spyOn(
+      domainApp.get(CustomDomainService),
+      'checkRoutingAndSsl',
+    ).mockResolvedValue({
+      routingReady: true,
+      routingMessage: 'Test DNS routing matched.',
+      sslReady: true,
+      sslStatus: 'ACTIVE',
+      sslMessage: 'Test TLS check passed.',
+    });
 
     const tenantId = `domain-${domainSuffix}`.slice(0, 64);
     const adminUserId = `admin-${domainSuffix}`.slice(0, 64);
@@ -254,16 +266,21 @@ describe('Stage 1 Hardening & Security Boundaries (e2e)', () => {
     const superAdminUserId = `superadmin-${domainSuffix}`.slice(0, 64);
     await database.query({
       text: `INSERT INTO "Tenant" ("id","slug","name","updatedAt")
-             VALUES ($1,$2,'Domain Tenant',NOW());
-             INSERT INTO "User" ("id","email","emailVerified","status","updatedAt")
-             VALUES ($3,$4,false,'ACTIVE',NOW()),
-                    ($5,$6,false,'ACTIVE',NOW()),
-                    ($7,$8,true,'ACTIVE',NOW())`,
+             VALUES ($1,$2,'Domain Tenant',NOW())`,
+      values: [tenantId, `domain-${domainSuffix}`],
+    });
+    await database.query({
+      text: `INSERT INTO "User" ("id","email","emailVerified","status","updatedAt")
+             VALUES ($1,$2,false,'ACTIVE',NOW()),
+                    ($3,$4,false,'ACTIVE',NOW()),
+                    ($5,$6,true,'ACTIVE',NOW())`,
       values: [
-        tenantId, `domain-${domainSuffix}`,
-        adminUserId, `admin-${domainSuffix}@example.org`,
-        viewerUserId, `viewer-${domainSuffix}@example.org`,
-        superAdminUserId, `superadmin-${domainSuffix}@example.org`,
+        adminUserId,
+        `admin-${domainSuffix}@example.org`,
+        viewerUserId,
+        `viewer-${domainSuffix}@example.org`,
+        superAdminUserId,
+        `superadmin-${domainSuffix}@example.org`,
       ],
     });
     await database.query({
@@ -272,8 +289,16 @@ describe('Stage 1 Hardening & Security Boundaries (e2e)', () => {
       values: [superAdminUserId],
     });
     const [adminToken, viewerToken] = await Promise.all([
-      createTestAuthToken(database, adminUserId, `domain-admin-${domainSuffix}`),
-      createTestAuthToken(database, viewerUserId, `domain-viewer-${domainSuffix}`),
+      createTestAuthToken(
+        database,
+        adminUserId,
+        `domain-admin-${domainSuffix}`,
+      ),
+      createTestAuthToken(
+        database,
+        viewerUserId,
+        `domain-viewer-${domainSuffix}`,
+      ),
     ]);
     const superAdminToken = await createTestAuthToken(
       database,
@@ -288,17 +313,32 @@ describe('Stage 1 Hardening & Security Boundaries (e2e)', () => {
          VALUES ($1,$2,$3,'ADMIN','ACTIVE',NOW()),
                 ($4,$2,$5,'VIEWER','ACTIVE',NOW())`,
         [
-          `membership-admin-${domainSuffix}`, tenantId, adminUserId,
-          `membership-viewer-${domainSuffix}`, viewerUserId,
+          `membership-admin-${domainSuffix}`,
+          tenantId,
+          adminUserId,
+          `membership-viewer-${domainSuffix}`,
+          viewerUserId,
         ],
       );
     });
+
+    const adminSession = await request(domainApp.getHttpServer())
+      .get('/api/v1/auth/session-context')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const adminCookie = extractCookiePair(adminSession);
+    const viewerSession = await request(domainApp.getHttpServer())
+      .get('/api/v1/auth/session-context')
+      .set('Authorization', `Bearer ${viewerToken}`)
+      .expect(200);
+    const viewerCookie = extractCookiePair(viewerSession);
 
     try {
       // ValidationPipe rejects extra properties & invalid FQDN
       await request(domainApp.getHttpServer())
         .post('/api/v1/tenants/domains/challenge')
         .set('Authorization', `Bearer ${adminToken}`)
+        .set('Cookie', adminCookie)
         .send({ domain: 'invalid domain', extraField: 'hack' })
         .expect(400);
 
@@ -306,6 +346,7 @@ describe('Stage 1 Hardening & Security Boundaries (e2e)', () => {
       await request(domainApp.getHttpServer())
         .post('/api/v1/tenants/domains/challenge')
         .set('Authorization', `Bearer ${viewerToken}`)
+        .set('Cookie', viewerCookie)
         .send({ domain: customDomain })
         .expect(403);
 
@@ -313,6 +354,7 @@ describe('Stage 1 Hardening & Security Boundaries (e2e)', () => {
       const challengeRes = await request(domainApp.getHttpServer())
         .post('/api/v1/tenants/domains/challenge')
         .set('Authorization', `Bearer ${adminToken}`)
+        .set('Cookie', adminCookie)
         .send({ domain: customDomain })
         .expect(201);
 
@@ -327,14 +369,18 @@ describe('Stage 1 Hardening & Security Boundaries (e2e)', () => {
       expect(rootChallenge.txtHost).toBe(
         `_whitelabel-challenge.${customDomain}`,
       );
-      expect(
-        challengeRes.body.challenges[0].txtValue,
-      ).not.toBe(challengeRes.body.challenges[1].txtValue);
-      const rootDomain = await database.withTenantTransaction(tenantId, async (tx) =>
-        (await tx.query<{ id: string; status: string }>(
-          `SELECT "id", "status" FROM "TenantDomain" WHERE "domain" = $1`,
-          [customDomain],
-        )).rows[0],
+      expect(challengeRes.body.challenges[0].txtValue).not.toBe(
+        challengeRes.body.challenges[1].txtValue,
+      );
+      const rootDomain = await database.withTenantTransaction(
+        tenantId,
+        async (tx) =>
+          (
+            await tx.query<{ id: string; status: string }>(
+              `SELECT "id", "status" FROM "TenantDomain" WHERE "domain" = $1`,
+              [customDomain],
+            )
+          ).rows[0],
       );
       expect(rootDomain?.status).toBe('PENDING');
 
@@ -342,6 +388,7 @@ describe('Stage 1 Hardening & Security Boundaries (e2e)', () => {
       await request(domainApp.getHttpServer())
         .post('/api/v1/tenants/domains/verify')
         .set('Authorization', `Bearer ${adminToken}`)
+        .set('Cookie', adminCookie)
         .send({ domain: customDomain })
         .expect(400);
 
@@ -353,6 +400,7 @@ describe('Stage 1 Hardening & Security Boundaries (e2e)', () => {
       const verifyRes = await request(domainApp.getHttpServer())
         .post('/api/v1/tenants/domains/verify')
         .set('Authorization', `Bearer ${adminToken}`)
+        .set('Cookie', adminCookie)
         .send({ domain: customDomain })
         .expect(201);
 
@@ -369,7 +417,9 @@ describe('Stage 1 Hardening & Security Boundaries (e2e)', () => {
         .options('/api/v1/health/live')
         .set('Origin', `https://${customDomain}`)
         .set('Access-Control-Request-Method', 'GET');
-      expect(pendingCorsRes.headers['access-control-allow-origin']).toBeUndefined();
+      expect(
+        pendingCorsRes.headers['access-control-allow-origin'],
+      ).toBeUndefined();
 
       const readiness = await request(domainApp.getHttpServer())
         .post(`/api/v1/super-admin/domains/${rootDomain!.id}/readiness`)

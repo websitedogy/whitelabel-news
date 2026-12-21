@@ -7,6 +7,7 @@ import { AppModule } from '../src/app.module.js';
 import { createTestAuthToken, TEST_AUTH_SECRET } from './native-auth.helper.js';
 import { configureApp } from '../src/bootstrap.config.js';
 import { DatabaseService } from '../src/database/database.service.js';
+import { ResendService } from '../src/email/resend.service.js';
 import { RedisService } from '../src/redis/redis.service.js';
 
 function extractCookiePair(res: request.Response): string {
@@ -49,12 +50,23 @@ describe('RBAC, Tenant Admin, Editor Permissions & Redirection (e2e)', () => {
   let tenantAId = '';
   let tenantBId = '';
   let editorMembershipId = '';
+  const testPlanId = `rbac-plan-${suffix}`;
 
   beforeAll(async () => {
     process.env.AUTH_ACCESS_TOKEN_SECRET = TEST_AUTH_SECRET;
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(ResendService)
+      .useValue({
+        client: {
+          emails: {
+            send: async () => ({ data: { id: 'e2e-email' }, error: null }),
+          },
+        },
+        defaultFrom: 'e2e@example.test',
+      })
+      .compile();
 
     app = moduleRef.createNestApplication<NestExpressApplication>({
       rawBody: true,
@@ -72,6 +84,16 @@ describe('RBAC, Tenant Admin, Editor Permissions & Redirection (e2e)', () => {
       );
     }
     appPool = new Pool({ connectionString: databaseUrl, max: 1 });
+
+    await database.query({
+      text: `INSERT INTO "Plan"
+        (id, name, slug, "monthlyPrice", "annualPrice", currency,
+         "maxEditors", "maxStorageMb", "maxArticles", "customDomainSupport",
+         "mediaUploadLimitMb", features, status, "isDefault", "createdAt", "updatedAt")
+        VALUES ($1, 'E2E Plan', $2, 0, 0, 'INR', 10, 1024, 100,
+          TRUE, 25, ARRAY[]::TEXT[], 'ACTIVE', TRUE, NOW(), NOW())`,
+      values: [testPlanId, testPlanId],
+    });
 
     // Seed baseline platform users directly
     const insertUser = async (
@@ -91,7 +113,11 @@ describe('RBAC, Tenant Admin, Editor Permissions & Redirection (e2e)', () => {
     };
 
     const [sa, admA, admB, unprov, multi] = await Promise.all([
-      insertUser(superAdminEmail, 'Platform Super Admin', 'PLATFORM_SUPER_ADMIN'),
+      insertUser(
+        superAdminEmail,
+        'Platform Super Admin',
+        'PLATFORM_SUPER_ADMIN',
+      ),
       insertUser(adminAEmail, 'Tenant A Admin'),
       insertUser(adminBEmail, 'Tenant B Admin'),
       insertUser(unprovEmail, 'Unprovisioned User'),
@@ -119,9 +145,13 @@ describe('RBAC, Tenant Admin, Editor Permissions & Redirection (e2e)', () => {
   });
 
   afterAll(async () => {
-    const userIds = [superAdminId, adminAId, adminBId, unprovId, multiId].filter(
-      Boolean,
-    );
+    const userIds = [
+      superAdminId,
+      adminAId,
+      adminBId,
+      unprovId,
+      multiId,
+    ].filter(Boolean);
     if (userIds.length > 0) {
       await database.query({
         text: 'DELETE FROM "User" WHERE id = ANY($1::text[])',
@@ -140,6 +170,10 @@ describe('RBAC, Tenant Admin, Editor Permissions & Redirection (e2e)', () => {
         values: [tenantIds],
       });
     }
+    await database.query({
+      text: 'DELETE FROM "Plan" WHERE id = $1',
+      values: [testPlanId],
+    });
 
     await appPool.end();
     await app.close();
@@ -172,10 +206,11 @@ describe('RBAC, Tenant Admin, Editor Permissions & Redirection (e2e)', () => {
         name: `Alpha News ${suffix}`,
         slug: `alpha-${suffix}`,
         organizationName: 'Alpha Media Corp',
-        primaryDomain: `alpha-${suffix}.example`,
+        customDomain: `alpha-${suffix}.example`,
         contactEmail: `ops@alpha-${suffix}.example`,
-        adminFullName: 'Tenant A Admin',
+        adminName: 'Tenant A Admin',
         adminEmail: adminAEmail,
+        adminPassword: 'TestTenantAdminPass1!',
       })
       .expect(201);
     tenantAId = createARes.body.tenant.id;
@@ -188,13 +223,22 @@ describe('RBAC, Tenant Admin, Editor Permissions & Redirection (e2e)', () => {
         name: `Beta News ${suffix}`,
         slug: `beta-${suffix}`,
         organizationName: 'Beta Media Corp',
-        primaryDomain: `beta-${suffix}.example`,
+        customDomain: `beta-${suffix}.example`,
         contactEmail: `ops@beta-${suffix}.example`,
-        adminFullName: 'Tenant B Admin',
+        adminName: 'Tenant B Admin',
         adminEmail: adminBEmail,
+        adminPassword: 'TestTenantAdminPass1!',
       })
       .expect(201);
     tenantBId = createBRes.body.tenant.id;
+    await database.query({
+      text: `UPDATE "Tenant" SET status = 'ACTIVE' WHERE id = $1`,
+      values: [tenantAId],
+    });
+    await database.query({
+      text: `UPDATE "Tenant" SET status = 'ACTIVE' WHERE id = $1`,
+      values: [tenantBId],
+    });
 
     // Give Multi Workspace User access to BOTH Tenant A and Tenant B
     await database.withTenantTransaction(tenantAId, (tx) =>
@@ -443,6 +487,17 @@ describe('RBAC, Tenant Admin, Editor Permissions & Redirection (e2e)', () => {
       .set('Authorization', `Bearer ${editorAToken}`)
       .set('Cookie', edCookie)
       .expect(403);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/editor/articles/${draftRes.body.id}/review`)
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .set('Cookie', admACookie)
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/api/v1/editor/articles/${draftRes.body.id}/approve`)
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .set('Cookie', admACookie)
+      .expect(200);
 
     // 10. Editor A CANNOT grant permissions or access Tenant Admin endpoints -> 403
     await request(app.getHttpServer())
